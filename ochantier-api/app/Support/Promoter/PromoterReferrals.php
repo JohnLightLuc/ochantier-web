@@ -8,7 +8,7 @@ use App\Models\PromoterProfile;
 use App\Models\Referral;
 use App\Models\User;
 use App\Support\PhoneNumber;
-use App\Support\Sms\SmsGateway;
+use App\Support\Sms\BestEffortSms;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -18,7 +18,7 @@ use Illuminate\Validation\ValidationException;
  */
 class PromoterReferrals
 {
-    public function __construct(private SmsGateway $sms) {}
+    public function __construct(private BestEffortSms $sms) {}
 
     /**
      * Code parrain du compte, créé au premier besoin : 4 lettres du prénom (ou de l’entreprise) et l’année.

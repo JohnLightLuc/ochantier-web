@@ -14,6 +14,7 @@ use App\Support\Push\FcmPushGateway;
 use App\Support\Push\LogPushGateway;
 use App\Support\Push\PushGateway;
 use App\Support\Sms\LogSmsGateway;
+use App\Support\Sms\OrangeSmsGateway;
 use App\Support\Sms\SmsGateway;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
@@ -38,6 +39,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(PromoterAccess::class);
 
         $this->app->bind(SmsGateway::class, fn () => match (config('services.sms.driver')) {
+            'orange' => OrangeSmsGateway::fromConfig(),
             default => new LogSmsGateway,
         });
 

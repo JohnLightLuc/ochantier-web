@@ -14,7 +14,7 @@ use App\Models\User;
 use App\Support\Auth\AuthSessions;
 use App\Support\PhoneNumber;
 use App\Support\Promoter\PromoterAccount;
-use App\Support\Sms\SmsGateway;
+use App\Support\Sms\BestEffortSms;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Arr;
@@ -40,7 +40,7 @@ class PromoterAdministration
 
     private const COMPANY_FIELDS = ['legal_name', 'trade_name', 'legal_form', 'rccm', 'tax_identifier', 'address', 'commune_id', 'neighborhood_id'];
 
-    public function __construct(private PromoterAccount $account, private AuthSessions $sessions, private SmsGateway $sms) {}
+    public function __construct(private PromoterAccount $account, private AuthSessions $sessions, private BestEffortSms $sms) {}
 
     /**
      * @param  array<string, mixed>  $data  Champs validés (PromoterFormRequest).

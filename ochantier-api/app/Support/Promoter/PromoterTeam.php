@@ -15,7 +15,7 @@ use App\Models\Subscription;
 use App\Models\User;
 use App\Support\Auth\AuthSessions;
 use App\Support\PhoneNumber;
-use App\Support\Sms\SmsGateway;
+use App\Support\Sms\BestEffortSms;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -45,7 +45,7 @@ class PromoterTeam
         private PromoterSubscriptions $subscriptions,
         private PromoterAccess $access,
         private AuthSessions $sessions,
-        private SmsGateway $sms,
+        private BestEffortSms $sms,
     ) {}
 
     /**

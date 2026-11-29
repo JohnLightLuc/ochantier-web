@@ -10,7 +10,7 @@ use App\Models\Notification;
 use App\Models\User;
 use App\Support\PhoneNumber;
 use App\Support\Push\PushGateway;
-use App\Support\Sms\SmsGateway;
+use App\Support\Sms\BestEffortSms;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -32,7 +32,7 @@ class NotificationInbox
     public function __construct(
         private NotificationPreferences $preferences,
         private PushGateway $push,
-        private SmsGateway $sms,
+        private BestEffortSms $sms,
     ) {}
 
     /**

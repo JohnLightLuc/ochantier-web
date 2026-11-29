@@ -48,8 +48,19 @@ return [
         'test_code' => env('OTP_TEST_CODE'),
     ],
 
+    // Envoi des SMS : « log » (écrits dans le journal) ou « orange » (API Orange SMS Côte d’Ivoire).
     'sms' => [
         'driver' => env('SMS_DRIVER', 'log'),
+        'orange' => [
+            'client_id' => env('SMS_CLIENT_ID'),
+            'secret' => env('SMS_SECRET'),
+            // Numéro expéditeur du contrat Orange, au format international (+225…).
+            'sender_phone_number' => env('SENDER_PHONE_NUMBER'),
+            // Nom affiché à la place du numéro, s’il est validé par Orange.
+            'sender_name' => env('SENDER_NAME'),
+            'base_url' => env('ORANGE_SMS_BASE_URL', 'https://api.orange.com'),
+            'timeout' => (int) env('ORANGE_SMS_TIMEOUT', 30),
+        ],
     ],
 
     // Site public O’CHANTIER : clé partagée avec son serveur, qui transmet les formulaires (candidatures, contact,

@@ -8,7 +8,7 @@ use App\Models\PasswordReset;
 use App\Models\User;
 use App\Support\Auth\AuthSessions;
 use App\Support\PhoneNumber;
-use App\Support\Sms\SmsGateway;
+use App\Support\Sms\BestEffortSms;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,7 +25,7 @@ class CommercialActivation
 {
     public const VALID_HOURS = 72;
 
-    public function __construct(private SmsGateway $sms, private AuthSessions $sessions) {}
+    public function __construct(private BestEffortSms $sms, private AuthSessions $sessions) {}
 
     /**
      * Crée et envoie un nouveau lien ; le précédent cesse de fonctionner. Pour un compte actif, les sessions sont
