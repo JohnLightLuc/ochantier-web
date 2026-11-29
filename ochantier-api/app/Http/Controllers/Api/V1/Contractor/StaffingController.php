@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers\Api\V1\Contractor;
 
-use App\Enums\PaymentTransactionStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\V1\Contractor\ContractorPaymentRequest;
 use App\Http\Requests\V1\Contractor\StaffingRequestRequest;
+use App\Http\Resources\V1\Contractor\PaymentTransactionResource;
 use App\Models\PaymentTransaction;
 use App\Models\StaffingRequest;
 use App\Support\ApiResponse;
@@ -113,19 +113,23 @@ class StaffingController extends Controller
      */
     private function paid(PaymentTransaction $transaction, array $data, string $message): JsonResponse
     {
-        $ok = $transaction->status === PaymentTransactionStatus::Reussie;
-
         return ApiResponse::success([
             ...$data,
-            'transaction' => [
-                'id' => $transaction->id,
-                'reference' => $transaction->reference,
-                'status' => ['value' => $transaction->status->value, 'label' => $transaction->status->label()],
-                'amount' => $transaction->amount,
-                'fees_amount' => $transaction->fees_amount,
-                'total' => $transaction->amount + $transaction->fees_amount,
-                'failure_message' => $transaction->failure_message,
-            ],
-        ], $ok ? $message : 'Le paiement n’a pas abouti. Vous pouvez réessayer.', status: $ok ? 201 : 200);
+            'transaction' => PaymentTransactionResource::make($transaction->load('operator'))->resolve(),
+        ], PaymentTransactionResource::message($transaction, $message, 'Le paiement n’a pas abouti. Vous pouvez réessayer.'), status: PaymentTransactionResource::httpStatus($transaction));
+    }
+
+    /**
+     * Statut d’un paiement de l’entreprise (à interroger tant qu’il est en attente ou en vérification).
+     */
+    public function transaction(Request $request, string $paymentTransaction): JsonResponse
+    {
+        $contractor = ProfileController::contractor($request);
+        $model = Str::isUuid($paymentTransaction) ? PaymentTransaction::query()->with('operator')->whereKey($paymentTransaction)
+            ->where('payer_type', $contractor->getMorphClass())->where('payer_id', $contractor->getKey())->first() : null;
+
+        abort_unless($model, 404, 'Paiement introuvable.');
+
+        return ApiResponse::success(PaymentTransactionResource::make($model)->resolve(), PaymentTransactionResource::message($model));
     }
 }

@@ -298,6 +298,7 @@ Route::prefix('v1')->name('v1.')->group(function () {
                 Route::delete('offer-responses/{offerResponse}', [ContractorOfferResponseController::class, 'destroy'])->name('offer-responses.destroy');
 
                 Route::get('payments/installments', [ContractorStaffingController::class, 'installments'])->name('payments.installments');
+                Route::get('payments/transactions/{paymentTransaction}', [ContractorStaffingController::class, 'transaction'])->name('payments.transactions.show');
                 Route::post('payments/installments/{installment}/quote', [ContractorStaffingController::class, 'installmentQuote'])->name('payments.installments.quote');
                 Route::post('payments/installments/{installment}/pay', [ContractorStaffingController::class, 'payInstallment'])->middleware('throttle:10,1')->name('payments.installments.pay');
                 Route::put('ratings/{contractorRating}', [ContractorClosureController::class, 'update'])->name('ratings.update');

@@ -6404,7 +6404,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Réponse attendue', () => pm.expect(pm.response.code).to.be.oneOf([200, 201, 404, 422]));"
+                  "pm.test('Réponse attendue', () => pm.expect(pm.response.code).to.be.oneOf([200, 201, 202, 404, 422]));",
+                  "const t = pm.response.json().data?.transaction; if (t) { pm.collectionVariables.set('payment_transaction_id', t.id); }"
                 ]
               }
             }
@@ -6439,7 +6440,7 @@
                 "pay"
               ]
             },
-            "description": "Accepte l’offre en payant l’acompte et les frais par Mobile Money (en-tête `Idempotency-Key` : une même clé renvoie le paiement déjà demandé).\n\n| Champ | Obligatoire | Description |\n|---|---|---|\n| `operator_code` | oui | Opérateur Mobile Money. |\n| `dial_code`, `phone_number` | oui | Numéro qui paie. |\n\nPaiement réussi (**201**) : les ouvriers trouvés rejoignent votre équipe (affectations confirmées), le solde est découpé en échéances hebdomadaires et les ouvriers manquants font l’objet d’une nouvelle recherche. Échec : **200** avec `transaction.status` = `echouee` et un message pour réessayer. **422** si l’offre n’est plus en attente ou si un ouvrier n’est plus disponible.\n\nRéponse : la recherche à jour et `transaction` (référence, statut, montant, frais, total).",
+            "description": "Accepte l’offre en payant l’acompte et les frais par Mobile Money (en-tête `Idempotency-Key` : une même clé renvoie le paiement déjà demandé).\n\n| Champ | Obligatoire | Description |\n|---|---|---|\n| `operator_code` | oui | Opérateur Mobile Money. |\n| `dial_code`, `phone_number` | oui | Numéro qui paie. |\n\nPaiement réussi (**201**) : les ouvriers trouvés rejoignent votre équipe (affectations confirmées), le solde est découpé en échéances hebdomadaires et les ouvriers manquants font l’objet d’une nouvelle recherche. Échec : **200** avec `transaction.status` = `echouee` et un message pour réessayer. **422** si l’offre n’est plus en attente ou si un ouvrier n’est plus disponible.\n\nRéponse : la recherche à jour et `transaction` (référence, statut, montant, frais, total).\n\n**Paiement en attente (202)** : avec un vrai prestataire (Jèko), la réponse est le plus souvent en attente. `transaction.status` vaut `en_attente` et `transaction.next_action` dit quoi faire : `open_url` (ouvrir `url`, page Orange Money ou Wave) ou `wait_push` (valider la demande reçue sur le téléphone, MTN ou Moov). `transaction.status` = `initiee` : le prestataire n’a pas répondu, le paiement est en vérification. Dans les deux cas, rien n’est encore appliqué : interroger **Suivre un paiement** jusqu’à `reussie`, `echouee` ou `expiree` (`expires_at`). Une notification est envoyée dès que le paiement est confirmé. Un autre paiement du même élément est refusé (**422**, `errors.payment`) tant que celui-ci est en cours.\n\n`transaction` : `id`, `reference`, `purpose`, `status`, `label`, `amount`, `fees_amount`, `total`, `lines`, `operator`, `phone`, `failure_message`, `message`, `next_action`, `settlement` (`applique`, ou `non_applique` : paiement reçu mais plus applicable, remboursement à venir), `expires_at`, `target` (`kind`, `site_id`, `staffing_request_id`, `staffing_installment_id`, `subscription_invoice_id`), `initiated_at`, `completed_at`.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"operator_code\": \"orange_money\",\n  \"dial_code\": \"225\",\n  \"phone_number\": \"0700000000\"\n}",
@@ -6505,6 +6506,61 @@
               ],
               "cookie": [],
               "body": "{\n  \"message\": \"Acompte payé : les ouvriers ont rejoint votre équipe.\",\n  \"data\": {\n    \"id\": \"01a1f14b-9590-717d-a11d-a88e9baa48f4\",\n    \"reference\": \"EF-2026-0003\",\n    \"status\": {\n      \"value\": \"payee\",\n      \"label\": \"Réservation confirmée\"\n    },\n    \"summary\": \"3 × Maçon, 1 × Plombier\",\n    \"start_date\": \"2026-11-29\",\n    \"end_date\": \"2026-12-12\",\n    \"days\": 14,\n    \"wanted\": 4,\n    \"found\": 3,\n    \"progress_label\": \"Réservation confirmée\",\n    \"parent_request_id\": null,\n    \"created_at\": \"2026-11-19T00:53:44+00:00\",\n    \"banner\": {\n      \"title\": \"Réservation validée\",\n      \"text\": \"Les ouvriers retenus ont rejoint votre équipe.\"\n    },\n    \"lines\": [\n      {\n        \"id\": \"01a1f14b-9592-71f7-b620-8464564d756f\",\n        \"trade\": {\n          \"id\": \"01a1f14b-90c2-7022-a92c-91671e91347c\",\n          \"code\": \"macon\",\n          \"label\": \"Maçon\"\n        },\n        \"headcount\": 3,\n        \"daily_rate\": 20000,\n        \"found\": 2,\n        \"missing\": 1,\n        \"workers\": [\n          {\n            \"id\": \"01a1f14b-9540-7214-81cc-b3a7d3f31eb1\",\n            \"name\": \"Yao Koffi\",\n            \"initials\": \"YK\",\n            \"photo_url\": null,\n            \"rating\": 4.5,\n            \"status\": \"retenu\",\n            \"assignment_id\": \"01a1f14b-960d-7099-ae7a-dd71a2ccb821\"\n          },\n          {\n            \"id\": \"01a1f14b-954a-713b-8adf-5e1c54b5ea62\",\n            \"name\": \"Bamba Seydou\",\n            \"initials\": \"BS\",\n            \"photo_url\": null,\n            \"rating\": 4.5,\n            \"status\": \"retenu\",\n            \"assignment_id\": \"01a1f14b-961a-7374-9cb7-9522347f53e1\"\n          }\n        ]\n      },\n      {\n        \"id\": \"01a1f14b-9593-7160-8865-1a6d9080dc4c\",\n        \"trade\": {\n          \"id\": \"01a1f14b-90e1-735c-8316-15dbd8a577bc\",\n          \"code\": \"plombier\",\n          \"label\": \"Plombier\"\n        },\n        \"headcount\": 1,\n        \"daily_rate\": 18000,\n        \"found\": 1,\n        \"missing\": 0,\n        \"workers\": [\n          {\n            \"id\": \"01a1f14b-9551-728e-a79a-ab0a9cbbcb6d\",\n            \"name\": \"Awa Traoré\",\n            \"initials\": \"AT\",\n            \"photo_url\": null,\n            \"rating\": 4.5,\n            \"status\": \"retenu\",\n            \"assignment_id\": \"01a1f14b-9626-71a2-b83a-1b089788a1b6\"\n          }\n        ]\n      }\n    ],\n    \"conditions\": {\n      \"daily_cost\": 58000,\n      \"total\": 812000,\n      \"deposit_percent\": 30,\n      \"deposit_amount\": 244000,\n      \"balance_amount\": 568000,\n      \"service_fee_percent\": 5,\n      \"service_fee_amount\": 40600,\n      \"estimate\": false,\n      \"calculation\": \"3 ouvrier(s) × 14 jours × tarif journalier · acompte 30 %\"\n    },\n    \"payment\": {\n      \"reference\": \"PAY-2026-000019\",\n      \"amount\": 288869,\n      \"deposit\": 244000,\n      \"service_fee\": 40600,\n      \"operator_fee\": 4269,\n      \"operator\": \"Orange Money\",\n      \"phone\": \"+225 07 •• •• •• 78\",\n      \"paid_at\": \"2026-11-19T00:53:45+00:00\"\n    },\n    \"installments\": [\n      {\n        \"id\": \"01a1f14b-962b-700b-b71c-0a3b510e1cf7\",\n        \"sequence\": 1,\n        \"label\": \"Semaine 1/2\",\n        \"due_date\": \"2026-12-05\",\n        \"amount\": 284000,\n        \"state\": {\n          \"value\": \"a_payer\",\n          \"label\": \"À payer\"\n        },\n        \"paid_at\": null\n      },\n      {\n        \"id\": \"01a1f14b-962c-7020-9d74-38b44e000c59\",\n        \"sequence\": 2,\n        \"label\": \"Semaine 2/2\",\n        \"due_date\": \"2026-12-12\",\n        \"amount\": 284000,\n        \"state\": {\n          \"value\": \"a_payer\",\n          \"label\": \"À payer\"\n        },\n        \"paid_at\": null\n      }\n    ],\n    \"tracking\": [\n      {\n        \"key\": \"published\",\n        \"label\": \"Demande publiée\",\n        \"sub\": \"Besoins transmis aux ouvriers\",\n        \"state\": \"done\"\n      },\n      {\n        \"key\": \"search\",\n        \"label\": \"Recherche d’ouvriers\",\n        \"sub\": \"Contact des profils disponibles\",\n        \"state\": \"done\"\n      }\n    ],\n    \"actions\": {\n      \"accept_and_pay\": false,\n      \"refuse\": false,\n      \"cancel\": false\n    },\n    \"transaction\": {\n      \"id\": \"01a1f14b-95fe-70d3-85a8-5bbf696adca9\",\n      \"reference\": \"PAY-2026-000019\",\n      \"status\": {\n        \"value\": \"reussie\",\n        \"label\": \"Réussie\"\n      },\n      \"amount\": 284600,\n      \"fees_amount\": 4269,\n      \"total\": 288869,\n      \"failure_message\": null\n    }\n  }\n}"
+            },
+            {
+              "id": "67dea1c9-ea4b-4c84-86e0-037b66ac8fe4",
+              "name": "202 · En attente de validation",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/contractor/sites/{{contractor_site_id}}/staffing-requests/{{staffing_request_id}}/pay",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "contractor",
+                    "sites",
+                    "{{contractor_site_id}}",
+                    "staffing-requests",
+                    "{{staffing_request_id}}",
+                    "pay"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operator_code\": \"orange_money\",\n  \"dial_code\": \"225\",\n  \"phone_number\": \"0700000000\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Accepted",
+              "code": 202,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"message\": \"Terminez le paiement sur la page de votre opérateur.\",\n  \"data\": {\n    \"id\": \"01a1f14b-9590-717d-a11d-a88e9baa48f4\",\n    \"reference\": \"EF-2026-0003\",\n    \"status\": {\n      \"value\": \"offre\",\n      \"label\": \"Offre reçue\"\n    },\n    \"transaction\": {\n      \"id\": \"01a1f14b-9600-7000-a000-000000000001\",\n      \"reference\": \"PAY-2026-000042\",\n      \"purpose\": {\n        \"value\": \"effectifs\",\n        \"label\": \"Recherche d’effectifs\"\n      },\n      \"status\": {\n        \"value\": \"en_attente\",\n        \"label\": \"En attente\"\n      },\n      \"label\": \"Acompte EF-2026-0003 · Résidence Les Acacias\",\n      \"amount\": 254800,\n      \"fees_amount\": 3822,\n      \"total\": 258622,\n      \"lines\": [\n        {\n          \"label\": \"Acompte EF-2026-0003 · Résidence Les Acacias\",\n          \"amount\": 254800\n        },\n        {\n          \"label\": \"Frais opérateur Orange Money 1,5 %\",\n          \"amount\": 3822\n        }\n      ],\n      \"operator\": {\n        \"code\": \"orange_money\",\n        \"name\": \"Orange Money\"\n      },\n      \"phone\": \"+225 07 •• •• •• 00\",\n      \"failure_message\": null,\n      \"message\": \"Terminez le paiement sur la page de votre opérateur.\",\n      \"next_action\": {\n        \"type\": \"open_url\",\n        \"url\": \"https://pay.jeko.africa/r/abc123\"\n      },\n      \"settlement\": null,\n      \"expires_at\": \"2026-11-29T10:30:00+00:00\",\n      \"target\": {\n        \"kind\": \"acompte\",\n        \"site_id\": \"01a1f14b-9550-7000-a000-000000000001\",\n        \"staffing_request_id\": \"01a1f14b-9590-717d-a11d-a88e9baa48f4\",\n        \"staffing_installment_id\": null,\n        \"subscription_invoice_id\": null\n      },\n      \"initiated_at\": \"2026-11-29T10:00:00+00:00\",\n      \"completed_at\": null\n    }\n  }\n}"
             }
           ]
         },
@@ -6890,7 +6946,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Réponse attendue', () => pm.expect(pm.response.code).to.be.oneOf([200, 201, 404, 422]));"
+                  "pm.test('Réponse attendue', () => pm.expect(pm.response.code).to.be.oneOf([200, 201, 202, 404, 422]));",
+                  "const t = pm.response.json().data?.transaction; if (t) { pm.collectionVariables.set('payment_transaction_id', t.id); }"
                 ]
               }
             }
@@ -6924,7 +6981,7 @@
                 "pay"
               ]
             },
-            "description": "Paie une échéance du solde par Mobile Money (`operator_code`, `dial_code`, `phone_number`, en-tête `Idempotency-Key`). **201** si le paiement réussit ; **422** si l’échéance est déjà payée.",
+            "description": "Paie une échéance du solde par Mobile Money (`operator_code`, `dial_code`, `phone_number`, en-tête `Idempotency-Key`). **201** si le paiement réussit ; **422** si l’échéance est déjà payée.\n\n**Paiement en attente (202)** : avec un vrai prestataire (Jèko), la réponse est le plus souvent en attente. `transaction.status` vaut `en_attente` et `transaction.next_action` dit quoi faire : `open_url` (ouvrir `url`, page Orange Money ou Wave) ou `wait_push` (valider la demande reçue sur le téléphone, MTN ou Moov). `transaction.status` = `initiee` : le prestataire n’a pas répondu, le paiement est en vérification. Dans les deux cas, rien n’est encore appliqué : interroger **Suivre un paiement** jusqu’à `reussie`, `echouee` ou `expiree` (`expires_at`). Une notification est envoyée dès que le paiement est confirmé. Un autre paiement du même élément est refusé (**422**, `errors.payment`) tant que celui-ci est en cours.\n\n`transaction` : `id`, `reference`, `purpose`, `status`, `label`, `amount`, `fees_amount`, `total`, `lines`, `operator`, `phone`, `failure_message`, `message`, `next_action`, `settlement` (`applique`, ou `non_applique` : paiement reçu mais plus applicable, remboursement à venir), `expires_at`, `target` (`kind`, `site_id`, `staffing_request_id`, `staffing_installment_id`, `subscription_invoice_id`), `initiated_at`, `completed_at`.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"operator_code\": \"orange_money\",\n  \"dial_code\": \"225\",\n  \"phone_number\": \"0700000000\"\n}",
@@ -6991,6 +7048,60 @@
               "body": "{\n  \"message\": \"Échéance payée.\",\n  \"data\": {\n    \"installment_id\": \"01a1f14b-962b-700b-b71c-0a3b510e1cf7\",\n    \"transaction\": {\n      \"id\": \"01a1f14b-96d5-71a2-ac39-dae8c5a198af\",\n      \"reference\": \"PAY-2026-000020\",\n      \"status\": {\n        \"value\": \"reussie\",\n        \"label\": \"Réussie\"\n      },\n      \"amount\": 284000,\n      \"fees_amount\": 4260,\n      \"total\": 288260,\n      \"failure_message\": null\n    }\n  }\n}"
             },
             {
+              "id": "00fc09b2-9ec7-4eae-9ffe-d0726f014951",
+              "name": "202 · En attente de validation",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/contractor/payments/installments/{{staffing_installment_id}}/pay",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "contractor",
+                    "payments",
+                    "installments",
+                    "{{staffing_installment_id}}",
+                    "pay"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"operator_code\": \"orange_money\",\n  \"dial_code\": \"225\",\n  \"phone_number\": \"0700000000\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Accepted",
+              "code": 202,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"message\": \"Terminez le paiement sur la page de votre opérateur.\",\n  \"data\": {\n    \"installment_id\": \"01a1f14b-95a0-7000-a000-000000000001\",\n    \"transaction\": {\n      \"id\": \"01a1f14b-9600-7000-a000-000000000001\",\n      \"reference\": \"PAY-2026-000042\",\n      \"purpose\": {\n        \"value\": \"effectifs\",\n        \"label\": \"Recherche d’effectifs\"\n      },\n      \"status\": {\n        \"value\": \"en_attente\",\n        \"label\": \"En attente\"\n      },\n      \"label\": \"Semaine 1/2 · EF-2026-0003\",\n      \"amount\": 406000,\n      \"fees_amount\": 6090,\n      \"total\": 412090,\n      \"lines\": [\n        {\n          \"label\": \"Semaine 1/2 · EF-2026-0003\",\n          \"amount\": 406000\n        },\n        {\n          \"label\": \"Frais opérateur Orange Money 1,5 %\",\n          \"amount\": 6090\n        }\n      ],\n      \"operator\": {\n        \"code\": \"orange_money\",\n        \"name\": \"Orange Money\"\n      },\n      \"phone\": \"+225 07 •• •• •• 00\",\n      \"failure_message\": null,\n      \"message\": \"Terminez le paiement sur la page de votre opérateur.\",\n      \"next_action\": {\n        \"type\": \"open_url\",\n        \"url\": \"https://pay.jeko.africa/r/abc123\"\n      },\n      \"settlement\": null,\n      \"expires_at\": \"2026-11-29T10:30:00+00:00\",\n      \"target\": {\n        \"kind\": \"echeance\",\n        \"site_id\": \"01a1f14b-9550-7000-a000-000000000001\",\n        \"staffing_request_id\": \"01a1f14b-9590-717d-a11d-a88e9baa48f4\",\n        \"staffing_installment_id\": \"01a1f14b-95a0-7000-a000-000000000001\",\n        \"subscription_invoice_id\": null\n      },\n      \"initiated_at\": \"2026-11-29T10:00:00+00:00\",\n      \"completed_at\": null\n    }\n  }\n}"
+            },
+            {
               "id": "599a59f6-9c20-51eb-ab7c-27fe4a09b4db",
               "name": "422 · Données invalides",
               "originalRequest": {
@@ -7043,6 +7154,81 @@
               ],
               "cookie": [],
               "body": "{\n  \"message\": \"Cette échéance est déjà payée.\",\n  \"errors\": {\n    \"installment\": [\n      \"Cette échéance est déjà payée.\"\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "id": "e2d7e82a-3f5d-4069-9d05-dedaf97898d5",
+          "name": "Suivre un paiement",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Réponse attendue', () => pm.expect(pm.response.code).to.be.oneOf([200, 404]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/contractor/payments/transactions/{{payment_transaction_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "contractor",
+                "payments",
+                "transactions",
+                "{{payment_transaction_id}}"
+              ]
+            },
+            "description": "Statut d’un paiement de l’entreprise (acompte, échéance ou abonnement), à interroger toutes les 3 à 5 secondes tant que `status` vaut `en_attente` ou `initiee`. `{{payment_transaction_id}}` est renseigné par les requêtes de paiement.\n\nIssues : `reussie` (`settlement` = `applique`, ou `non_applique` si l’élément n’était plus payable : remboursement à venir), `echouee` (`failure_message`), `expiree` (non débité). `message` est le texte à afficher. **404** pour un paiement d’un autre compte.\n\nChamps : voir `transaction` dans **Accepter et payer l’acompte**."
+          },
+          "response": [
+            {
+              "id": "539a2b7f-6ae8-417b-8b89-c517b72fde8a",
+              "name": "200 · OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/contractor/payments/transactions/{{payment_transaction_id}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "contractor",
+                    "payments",
+                    "transactions",
+                    "{{payment_transaction_id}}"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"message\": \"Paiement réussi.\",\n  \"data\": {\n    \"id\": \"01a1f14b-9600-7000-a000-000000000001\",\n    \"reference\": \"PAY-2026-000042\",\n    \"purpose\": {\n      \"value\": \"effectifs\",\n      \"label\": \"Recherche d’effectifs\"\n    },\n    \"status\": {\n      \"value\": \"reussie\",\n      \"label\": \"Réussie\"\n    },\n    \"label\": \"Acompte EF-2026-0003 · Résidence Les Acacias\",\n    \"amount\": 254800,\n    \"fees_amount\": 3822,\n    \"total\": 258622,\n    \"lines\": [\n      {\n        \"label\": \"Acompte EF-2026-0003 · Résidence Les Acacias\",\n        \"amount\": 254800\n      },\n      {\n        \"label\": \"Frais opérateur Orange Money 1,5 %\",\n        \"amount\": 3822\n      }\n    ],\n    \"operator\": {\n      \"code\": \"orange_money\",\n      \"name\": \"Orange Money\"\n    },\n    \"phone\": \"+225 07 •• •• •• 00\",\n    \"failure_message\": null,\n    \"message\": \"Paiement réussi.\",\n    \"next_action\": null,\n    \"settlement\": \"applique\",\n    \"expires_at\": null,\n    \"target\": {\n      \"kind\": \"acompte\",\n      \"site_id\": \"01a1f14b-9550-7000-a000-000000000001\",\n      \"staffing_request_id\": \"01a1f14b-9590-717d-a11d-a88e9baa48f4\",\n      \"staffing_installment_id\": null,\n      \"subscription_invoice_id\": null\n    },\n    \"initiated_at\": \"2026-11-29T10:00:00+00:00\",\n    \"completed_at\": \"2026-11-29T10:02:13+00:00\"\n  }\n}"
             }
           ]
         }
@@ -8672,7 +8858,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Réponse attendue', () => pm.expect(pm.response.code).to.be.oneOf([200, 201, 404, 422]));"
+                  "pm.test('Réponse attendue', () => pm.expect(pm.response.code).to.be.oneOf([200, 201, 202, 404, 422]));",
+                  "const t = pm.response.json().data?.transaction; if (t) { pm.collectionVariables.set('payment_transaction_id', t.id); }"
                 ]
               }
             }
@@ -8703,7 +8890,7 @@
                 "subscription"
               ]
             },
-            "description": "« Souscrire à … » / « Passer à … » / régler la facture de renouvellement, par Mobile Money (`plan_code`, `operator_code`, `dial_code`, `phone_number`, en-tête `Idempotency-Key`). Un changement de formule démarre une nouvelle période d’un mois ; l’ancienne formule est résiliée. Seule la confirmation du paiement active les droits.\n\n**201** si le paiement réussit ; **200** avec `transaction.status` = `echouee` sinon. Réponse : `current` (formule, `status` gratuit / actif / résilié / paiement en attente / expiré, `line`, `period_end`, `days_left`, `seats` = membres par chantier et utilisateurs du compte), `plans[]` (Solo gratuit, Essentiel 15 000 FCFA · 5, Pro 35 000 FCFA · 20 : `features`, `recommended`, `current`), `open_invoice` (renouvellement à régler), `invoices[]`, `actions` (`cancel`, `reactivate`).",
+            "description": "« Souscrire à … » / « Passer à … » / régler la facture de renouvellement, par Mobile Money (`plan_code`, `operator_code`, `dial_code`, `phone_number`, en-tête `Idempotency-Key`). Un changement de formule démarre une nouvelle période d’un mois ; l’ancienne formule est résiliée. Seule la confirmation du paiement active les droits.\n\n**201** si le paiement réussit ; **202** s’il est en attente ou en vérification ; **200** avec `transaction.status` = `echouee` sinon. Réponse : `current` (formule, `status` gratuit / actif / résilié / paiement en attente / expiré, `line`, `period_end`, `days_left`, `seats` = membres par chantier et utilisateurs du compte), `plans[]` (Solo gratuit, Essentiel 15 000 FCFA · 5, Pro 35 000 FCFA · 20 : `features`, `recommended`, `current`), `open_invoice` (renouvellement à régler), `invoices[]`, `actions` (`cancel`, `reactivate`).\n\n**Paiement en attente (202)** : avec un vrai prestataire (Jèko), la réponse est le plus souvent en attente. `transaction.status` vaut `en_attente` et `transaction.next_action` dit quoi faire : `open_url` (ouvrir `url`, page Orange Money ou Wave) ou `wait_push` (valider la demande reçue sur le téléphone, MTN ou Moov). `transaction.status` = `initiee` : le prestataire n’a pas répondu, le paiement est en vérification. Dans les deux cas, rien n’est encore appliqué : interroger **Suivre un paiement** jusqu’à `reussie`, `echouee` ou `expiree` (`expires_at`). Une notification est envoyée dès que le paiement est confirmé. Un autre paiement du même élément est refusé (**422**, `errors.payment`) tant que celui-ci est en cours.\n\n`transaction` : `id`, `reference`, `purpose`, `status`, `label`, `amount`, `fees_amount`, `total`, `lines`, `operator`, `phone`, `failure_message`, `message`, `next_action`, `settlement` (`applique`, ou `non_applique` : paiement reçu mais plus applicable, remboursement à venir), `expires_at`, `target` (`kind`, `site_id`, `staffing_request_id`, `staffing_installment_id`, `subscription_invoice_id`), `initiated_at`, `completed_at`.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"plan_code\": \"entrepreneur_pro\",\n  \"operator_code\": \"orange_money\",\n  \"dial_code\": \"225\",\n  \"phone_number\": \"0700000000\"\n}",
@@ -8765,6 +8952,57 @@
               ],
               "cookie": [],
               "body": "{\n  \"message\": \"Abonnement activé.\",\n  \"data\": {\n    \"current\": {\n      \"plan\": {\n        \"code\": \"entrepreneur_pro\",\n        \"name\": \"Pro\",\n        \"subtitle\": \"Jusqu’à 20 membres d’équipe\",\n        \"price_amount\": 35000,\n        \"period\": \"par mois\",\n        \"seats\": 20,\n        \"features\": [\n          \"Tout Essentiel, plusieurs chantiers en parallèle\",\n          \"Évaluation des équipes et historique\"\n        ],\n        \"recommended\": true\n      },\n      \"status\": {\n        \"value\": \"actif\",\n        \"label\": \"Actif\"\n      },\n      \"subscribed\": true,\n      \"period_end\": \"2026-12-18\",\n      \"days_left\": 29,\n      \"auto_renew\": true,\n      \"seats\": 20\n    },\n    \"plans\": [\n      {\n        \"code\": \"entrepreneur_solo\",\n        \"name\": \"Solo\",\n        \"subtitle\": \"1 utilisateur — vous uniquement\",\n        \"price_amount\": 0,\n        \"period\": \"pour toujours\",\n        \"seats\": 1,\n        \"features\": [\n          \"Suivi des chantiers attribués\",\n          \"Réponse aux demandes de devis et offres\"\n        ],\n        \"recommended\": false,\n        \"current\": false\n      },\n      {\n        \"code\": \"entrepreneur_essentiel\",\n        \"name\": \"Essentiel\",\n        \"subtitle\": \"Jusqu’à 5 membres d’équipe\",\n        \"price_amount\": 15000,\n        \"period\": \"par mois\",\n        \"seats\": 5,\n        \"features\": [\n          \"Pointage journalier avec photo et signature\",\n          \"Recherche et affectation d’ouvriers\"\n        ],\n        \"recommended\": false,\n        \"current\": false\n      }\n    ],\n    \"open_invoice\": null,\n    \"invoices\": [\n      {\n        \"id\": \"01a1f14b-ae22-73fe-9a52-df772886294c\",\n        \"reference\": \"FAB-2026-000001\",\n        \"label\": \"Abonnement Essentiel — 1 mois\",\n        \"amount\": 15000,\n        \"status\": {\n          \"value\": \"payee\",\n          \"label\": \"Payée\"\n        },\n        \"period\": {\n          \"start\": \"2026-11-19\",\n          \"end\": \"2026-12-18\"\n        },\n        \"due_date\": \"2026-11-19\",\n        \"paid_at\": \"2026-11-19T00:53:51+00:00\"\n      },\n      {\n        \"id\": \"01a1f14b-aedf-73e0-bb4c-aaad863195a8\",\n        \"reference\": \"FAB-2026-000002\",\n        \"label\": \"Abonnement Pro — 1 mois\",\n        \"amount\": 35000,\n        \"status\": {\n          \"value\": \"payee\",\n          \"label\": \"Payée\"\n        },\n        \"period\": {\n          \"start\": \"2026-11-19\",\n          \"end\": \"2026-12-18\"\n        },\n        \"due_date\": \"2026-11-19\",\n        \"paid_at\": \"2026-11-19T00:53:51+00:00\"\n      }\n    ],\n    \"actions\": {\n      \"cancel\": true,\n      \"reactivate\": false\n    },\n    \"notice\": \"Sans engagement · résiliable à tout moment. En production, seule la confirmation du paiement Mobile Money active les droits.\",\n    \"transaction\": {\n      \"id\": \"01a1f14b-aee1-713f-969c-84b98c835075\",\n      \"reference\": \"PAY-2026-000026\",\n      \"status\": {\n        \"value\": \"reussie\",\n        \"label\": \"Réussie\"\n      },\n      \"total\": 35525,\n      \"failure_message\": null\n    }\n  }\n}"
+            },
+            {
+              "id": "a96dfe0f-6bc2-43d1-a945-69ebded36ab8",
+              "name": "202 · En attente de validation",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Idempotency-Key",
+                    "value": "{{$guid}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/contractor/subscription",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "contractor",
+                    "subscription"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"plan_code\": \"entrepreneur_pro\",\n  \"operator_code\": \"orange_money\",\n  \"dial_code\": \"225\",\n  \"phone_number\": \"0700000000\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Accepted",
+              "code": 202,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"message\": \"Terminez le paiement sur la page de votre opérateur.\",\n  \"data\": {\n    \"current\": {\n      \"subscribed\": false\n    },\n    \"transaction\": {\n      \"id\": \"01a1f14b-9600-7000-a000-000000000001\",\n      \"reference\": \"PAY-2026-000042\",\n      \"purpose\": {\n        \"value\": \"abonnement\",\n        \"label\": \"Abonnement\"\n      },\n      \"status\": {\n        \"value\": \"en_attente\",\n        \"label\": \"En attente\"\n      },\n      \"label\": \"Abonnement Essentiel — 1 mois\",\n      \"amount\": 15000,\n      \"fees_amount\": 225,\n      \"total\": 15225,\n      \"lines\": [\n        {\n          \"label\": \"Abonnement Essentiel — 1 mois\",\n          \"amount\": 15000\n        },\n        {\n          \"label\": \"Frais opérateur Orange Money 1,5 %\",\n          \"amount\": 225\n        }\n      ],\n      \"operator\": {\n        \"code\": \"orange_money\",\n        \"name\": \"Orange Money\"\n      },\n      \"phone\": \"+225 07 •• •• •• 00\",\n      \"failure_message\": null,\n      \"message\": \"Terminez le paiement sur la page de votre opérateur.\",\n      \"next_action\": {\n        \"type\": \"open_url\",\n        \"url\": \"https://pay.jeko.africa/r/abc123\"\n      },\n      \"settlement\": null,\n      \"expires_at\": \"2026-11-29T10:30:00+00:00\",\n      \"target\": {\n        \"kind\": \"abonnement\",\n        \"site_id\": null,\n        \"staffing_request_id\": null,\n        \"staffing_installment_id\": null,\n        \"subscription_invoice_id\": \"01a1f14b-95b0-7000-a000-000000000001\"\n      },\n      \"initiated_at\": \"2026-11-29T10:00:00+00:00\",\n      \"completed_at\": null\n    }\n  }\n}"
             }
           ]
         },
@@ -10508,6 +10746,12 @@
       "value": "",
       "type": "string",
       "description": "Première notification du centre."
+    },
+    {
+      "key": "payment_transaction_id",
+      "value": "",
+      "type": "string",
+      "description": "Dernier paiement demandé (acompte, échéance ou abonnement)."
     }
   ]
 }

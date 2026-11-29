@@ -173,8 +173,16 @@ class ContractorStaffingTest extends ContractorMarketTestCase
     {
         $id = $this->offered();
 
-        $this->pay($id, '0712341111')->assertJsonPath('data.transaction.status.value', 'en_attente');
+        $this->pay($id, '0712341111')
+            ->assertStatus(202)
+            ->assertJsonPath('message', 'Validez le paiement sur votre téléphone.')
+            ->assertJsonPath('data.transaction.status.value', 'en_attente')
+            ->assertJsonPath('data.transaction.next_action.type', 'wait_push')
+            ->assertJsonPath('data.transaction.target.kind', 'acompte')
+            ->assertJsonPath('data.transaction.target.staffing_request_id', $id)
+            ->assertJsonPath('data.status.value', 'offre');
         $transaction = $this->deposit($id);
+        $this->pay($id, '0712341111')->assertStatus(202)->assertJsonPath('data.transaction.id', $transaction->id);
         $this->assertSame(StaffingRequestStatus::Offre, StaffingRequest::query()->findOrFail($id)->status);
         $this->assertSame(0, Assignment::query()->count());
         $this->assertSame(['type' => 'wait_push'], $transaction->metadata['next_action']);
@@ -201,7 +209,11 @@ class ContractorStaffingTest extends ContractorMarketTestCase
     {
         $id = $this->offered();
 
-        $this->pay($id, '0712343333')->assertJsonPath('data.transaction.status.value', 'initiee');
+        $this->pay($id, '0712343333')
+            ->assertStatus(202)
+            ->assertJsonPath('message', 'Paiement en cours de vérification. Vous serez notifié dès qu’il sera confirmé.')
+            ->assertJsonPath('data.transaction.status.value', 'initiee')
+            ->assertJsonPath('data.transaction.next_action', null);
 
         $transaction = $this->deposit($id);
         $this->assertNotNull($transaction->next_check_at);
@@ -218,11 +230,25 @@ class ContractorStaffingTest extends ContractorMarketTestCase
     public function test_the_scheduled_check_applies_a_deposit_validated_on_the_phone(): void
     {
         $id = $this->offered();
-        $this->pay($id, '0712341111')->assertJsonPath('data.transaction.status.value', 'en_attente');
+        $transaction = $this->pay($id, '0712341111')->json('data.transaction');
+        $this->getJson("/api/v1/contractor/payments/transactions/{$transaction['id']}")
+            ->assertOk()
+            ->assertJsonPath('data.status.value', 'en_attente')
+            ->assertJsonPath('data.next_action.type', 'wait_push')
+            ->assertJsonPath('data.settlement', null);
+        $this->assertNotNull($transaction['expires_at']);
 
         $this->travel(2)->minutes();
         $this->artisan('ochantier:reconcile-payments')->assertSuccessful();
         $this->artisan('ochantier:reconcile-payments')->assertSuccessful();
+
+        $this->getJson("/api/v1/contractor/payments/transactions/{$transaction['id']}")
+            ->assertOk()
+            ->assertJsonPath('message', 'Paiement réussi.')
+            ->assertJsonPath('data.status.value', 'reussie')
+            ->assertJsonPath('data.settlement', 'applique')
+            ->assertJsonPath('data.next_action', null)
+            ->assertJsonPath('data.expires_at', null);
 
         $this->assertSame(PaymentTransactionStatus::Reussie, $this->deposit($id)->status);
         $this->assertSame(StaffingRequestStatus::Payee, StaffingRequest::query()->findOrFail($id)->status);
@@ -285,7 +311,11 @@ class ContractorStaffingTest extends ContractorMarketTestCase
     {
         $id = $this->offered();
 
-        $this->pay($id, '0712340000', 'essai-1')->assertJsonPath('data.transaction.status.value', 'echouee');
+        $this->pay($id, '0712340000', 'essai-1')
+            ->assertOk()
+            ->assertJsonPath('message', 'Le paiement n’a pas abouti. Vous pouvez réessayer.')
+            ->assertJsonPath('data.transaction.status.value', 'echouee')
+            ->assertJsonPath('data.transaction.failure_message', 'Solde insuffisant sur ce compte Orange Money.');
         $this->assertSame(StaffingRequestStatus::Offre, StaffingRequest::query()->findOrFail($id)->status);
 
         $this->pay($id, '0712345678', 'essai-2')->assertCreated()->assertJsonPath('data.transaction.status.value', 'reussie');
@@ -322,7 +352,19 @@ class ContractorStaffingTest extends ContractorMarketTestCase
         $this->assertEquals(['status' => 'non_applique', 'reason' => 'Cette offre n’est plus en attente de paiement.'], $transaction->metadata['settlement']);
         $this->assertSame(0, Assignment::query()->count());
         $this->assertFalse(Notification::query()->where('event_code', 'staffing.paid')->exists());
+        $this->getJson("/api/v1/contractor/payments/transactions/{$transaction->id}")
+            ->assertOk()
+            ->assertJsonPath('data.settlement', 'non_applique')
+            ->assertJsonPath('message', 'Paiement reçu, mais il n’a pas pu être appliqué. Notre équipe vous contacte pour le remboursement.');
         $this->assertFalse(app(PaymentHolds::class)->isHeld('staffing_request', $id));
+    }
+
+    public function test_a_payment_of_another_account_is_not_found(): void
+    {
+        $other = PaymentTransaction::query()->where('payer_type', 'promoter_profile')->firstOrFail();
+
+        $this->getJson("/api/v1/contractor/payments/transactions/{$other->id}")->assertNotFound();
+        $this->getJson('/api/v1/contractor/payments/transactions/pas-un-uuid')->assertNotFound();
     }
 
     /**

@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers\Api\V1\Contractor;
 
-use App\Enums\PaymentTransactionStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\V1\Contractor\ContractorPaymentRequest;
+use App\Http\Resources\V1\Contractor\PaymentTransactionResource;
 use App\Support\ApiResponse;
 use App\Support\Contractor\ContractorPayments;
 use App\Support\Contractor\ContractorSubscriptions;
@@ -42,18 +42,11 @@ class SubscriptionController extends Controller
         $contractor = ProfileController::contractor($request);
         $transaction = $this->subscriptions->subscribe($contractor, $request->user(), $plan, $this->payments->operator($request->validated('operator_code')), $request->phoneNumber(),
             (string) ($request->header('Idempotency-Key') ?: Str::uuid()));
-        $ok = $transaction->status === PaymentTransactionStatus::Reussie;
 
         return ApiResponse::success([
             ...$this->subscriptions->summary($contractor),
-            'transaction' => [
-                'id' => $transaction->id,
-                'reference' => $transaction->reference,
-                'status' => ['value' => $transaction->status->value, 'label' => $transaction->status->label()],
-                'total' => $transaction->amount + $transaction->fees_amount,
-                'failure_message' => $transaction->failure_message,
-            ],
-        ], $ok ? 'Abonnement activé.' : 'Le paiement n’a pas abouti. Aucun droit n’a été activé : vous pouvez réessayer.', status: $ok ? 201 : 200);
+            'transaction' => PaymentTransactionResource::make($transaction->load('operator'))->resolve(),
+        ], PaymentTransactionResource::message($transaction, 'Abonnement activé.', 'Le paiement n’a pas abouti. Aucun droit n’a été activé : vous pouvez réessayer.'), status: PaymentTransactionResource::httpStatus($transaction));
     }
 
     public function cancel(Request $request): JsonResponse

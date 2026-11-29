@@ -138,7 +138,10 @@ class ContractorSubscriptionTest extends ContractorMarketTestCase
     public function test_a_subscription_awaiting_validation_is_activated_once_collected(): void
     {
         $this->pay('entrepreneur_essentiel', 'abonnement-attente', '0712341111')
+            ->assertStatus(202)
+            ->assertJsonPath('message', 'Validez le paiement sur votre téléphone.')
             ->assertJsonPath('data.transaction.status.value', 'en_attente')
+            ->assertJsonPath('data.transaction.target.kind', 'abonnement')
             ->assertJsonPath('data.current.subscribed', false);
         $this->pay('entrepreneur_pro', 'abonnement-autre')
             ->assertUnprocessable()
