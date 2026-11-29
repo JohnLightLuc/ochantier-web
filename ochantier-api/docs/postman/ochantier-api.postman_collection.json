@@ -6992,6 +6992,10 @@
                       "if (row) {",
                       "    pm.collectionVariables.set('installment_ids', JSON.stringify(row.target.schedule_ids));",
                       "    pm.collectionVariables.set('schedule_id', row.key.split(':')[1]);",
+                      "}",
+                      "const first = pm.response.json().data[0];",
+                      "if (first) {",
+                      "    pm.collectionVariables.set('payment_key', first.key);",
                       "}"
                     ]
                   }
@@ -7472,6 +7476,208 @@
                     }
                   ],
                   "body": "{\n  \"message\": null,\n  \"data\": {\n    \"key\": \"schedule:01a15198-ee02-7040-bdc3-e535b9b3568a\",\n    \"target\": {\n      \"schedule_ids\": [\n        \"01a15198-ee18-7108-8508-b520d8f5f338\",\n        \"01a15198-ee02-7040-bdc3-e535b9b3568a\"\n      ]\n    },\n    \"kind\": {\n      \"value\": \"echeance\",\n      \"label\": \"Échéance hebdomadaire\"\n    },\n    \"short\": \"Échéance 1/2\",\n    \"title\": \"Échéance 1/2 · Résidence Les Acacias\",\n    \"site\": {\n      \"id\": \"01a15198-d713-7236-b2e2-ede7ebd83788\",\n      \"title\": \"Résidence Les Acacias\"\n    },\n    \"reservation_id\": \"01a15198-def2-7227-915e-f1ec79f687a8\",\n    \"who\": \"3 ouvriers\",\n    \"amount\": 365540,\n    \"status\": {\n      \"value\": \"effectue\",\n      \"label\": \"Effectué\"\n    },\n    \"due_date\": \"2026-10-30\",\n    \"period\": {\n      \"start\": \"2026-10-24\",\n      \"end\": \"2026-10-30\"\n    },\n    \"when\": \"Payé le 19 oct. 2026\",\n    \"paid_at\": \"2026-10-19T00:39:00+00:00\",\n    \"method\": \"Wave\",\n    \"transaction_reference\": \"PAY-2026-000003\",\n    \"receipt\": {\n      \"number\": \"REC-2026-000002\",\n      \"url\": \"http://127.0.0.1:8010/api/v1/media/01a15198-f1e1-713b-90fc-976194863cc2?expires=1792372140&signature=a91c4568c2f1177274a7728b0d4c8c3c4263036fd627f2eef716fa44b11c1597\"\n    },\n    \"can_pay\": false,\n    \"contract\": {\n      \"total\": 745200,\n      \"paid\": 588540,\n      \"rest\": 156660\n    },\n    \"lines\": [\n      {\n        \"label\": \"Coût des ouvriers\",\n        \"amount\": 483000\n      },\n      {\n        \"label\": \"Commission O’CHANTIER 8 %\",\n        \"amount\": 38640\n      },\n      {\n        \"label\": \"Part de l’acompte déduite\",\n        \"amount\": -156100\n      },\n      {\n        \"label\": \"Montant à régler\",\n        \"amount\": 365540\n      },\n      {\n        \"label\": \"Frais opérateur Wave 1,5 %\",\n        \"amount\": 5483\n      }\n    ],\n    \"total_paid\": 371023\n  }\n}"
+                }
+              ]
+            },
+            {
+              "id": "2022e6a6-b8f0-5ba8-b7e4-a00cb5e51deb",
+              "name": "Détail paiement (par clé)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (!pm.collectionVariables.get('payment_key')) { pm.execution.skipRequest(); }"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+                      "const data = pm.response.json().data;",
+                      "pm.test('Clé demandée ou échéance d’acompte', () => pm.expect(data.key).to.match(/^(proposal|schedule|installment):/));",
+                      "pm.test('Résumé du contrat', () => {",
+                      "    pm.expect(data.contract_amount).to.be.a('number');",
+                      "    pm.expect(data.paid_amount).to.be.a('number');",
+                      "    pm.expect(data.remaining_amount).to.eql(Math.max(0, data.contract_amount - data.paid_amount));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/promoter/payments/{{payment_key}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "promoter",
+                    "payments",
+                    "{{payment_key}}"
+                  ]
+                },
+                "description": "« Détail paiement » unifié, par la `key` d’une ligne de « Paiements » : `proposal:<uuid>` (acompte d’une proposition acceptée), `schedule:<uuid>` (échéance) ou `installment:<uuid>` (versement d’un paiement en plusieurs fois). Renvoie la ligne telle que dans la liste, plus le résumé du contrat de sa réservation : `contract_amount` (total facturé), `paid_amount` (déjà réglé), `remaining_amount` (reste à régler), ainsi que `lines` et `total_paid` (détail du paiement effectué, `null` tant que rien n’est payé).\n\nUne fois l’acompte payé, `proposal:<uuid>` renvoie l’échéance d’acompte (statut « effectué ») : l’application peut rafraîchir le détail après paiement avec la même clé. Pour un versement, seul le prochain à régler a `can_pay` à `true`.\n\n**404** pour une clé inconnue, d’un autre préfixe (`contractor_bid:` n’est pas pris en charge), d’une proposition non acceptée et non payée, ou d’un paiement d’un autre promoteur (le technicien ne voit que ses chantiers). Rôles : ceux qui voient les finances (`finance.view`).\n\nDans cette collection, `payment_key` est enregistrée par « Paiements » (la première ligne) ; la requête est **sautée** s’il n’y a encore aucun paiement.",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{registered_access_token}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "response": [
+                {
+                  "id": "780cbc11-6013-5666-a4a0-2a480f1347a7",
+                  "name": "200 · Acompte à payer (proposal:)",
+                  "originalRequest": {
+                    "method": "GET",
+                    "header": [
+                      {
+                        "key": "Accept",
+                        "value": "application/json"
+                      },
+                      {
+                        "key": "Authorization",
+                        "value": "Bearer {{registered_access_token}}"
+                      }
+                    ],
+                    "url": {
+                      "raw": "{{base_url}}/promoter/payments/proposal:01a15198-e0c4-7311-8a2f-3c5d7e9f1a2b",
+                      "host": [
+                        "{{base_url}}"
+                      ],
+                      "path": [
+                        "promoter",
+                        "payments",
+                        "proposal:01a15198-e0c4-7311-8a2f-3c5d7e9f1a2b"
+                      ]
+                    }
+                  },
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    },
+                    {
+                      "key": "X-RateLimit-Limit",
+                      "value": "120"
+                    },
+                    {
+                      "key": "X-RateLimit-Remaining",
+                      "value": "54"
+                    }
+                  ],
+                  "body": "{\n  \"message\": null,\n  \"data\": {\n    \"key\": \"proposal:01a15198-e0c4-7311-8a2f-3c5d7e9f1a2b\",\n    \"target\": {\n      \"proposal_id\": \"01a15198-e0c4-7311-8a2f-3c5d7e9f1a2b\"\n    },\n    \"kind\": {\n      \"value\": \"acompte\",\n      \"label\": \"Acompte\"\n    },\n    \"short\": \"Acompte (30 %)\",\n    \"title\": \"Acompte · Résidence Les Acacias\",\n    \"site\": {\n      \"id\": \"01a15198-d713-7236-b2e2-ede7ebd83788\",\n      \"title\": \"Résidence Les Acacias\"\n    },\n    \"reservation_id\": \"01a15198-def2-7227-915e-f1ec79f687a8\",\n    \"who\": \"3 ouvriers\",\n    \"amount\": 223000,\n    \"status\": {\n      \"value\": \"a_payer\",\n      \"label\": \"À payer\"\n    },\n    \"due_date\": null,\n    \"when\": \"À régler pour valider l’offre\",\n    \"contract_amount\": 745200,\n    \"paid_at\": null,\n    \"method\": null,\n    \"transaction_reference\": null,\n    \"receipt\": null,\n    \"can_pay\": true,\n    \"paid_amount\": 0,\n    \"remaining_amount\": 745200,\n    \"lines\": null,\n    \"total_paid\": null\n  }\n}"
+                },
+                {
+                  "id": "a0bfe739-0c1c-59a2-9e26-a5c5915938b5",
+                  "name": "200 · Échéance payée (schedule:)",
+                  "originalRequest": {
+                    "method": "GET",
+                    "header": [
+                      {
+                        "key": "Accept",
+                        "value": "application/json"
+                      },
+                      {
+                        "key": "Authorization",
+                        "value": "Bearer {{registered_access_token}}"
+                      }
+                    ],
+                    "url": {
+                      "raw": "{{base_url}}/promoter/payments/schedule:01a15198-ee02-7040-bdc3-e535b9b3568a",
+                      "host": [
+                        "{{base_url}}"
+                      ],
+                      "path": [
+                        "promoter",
+                        "payments",
+                        "schedule:01a15198-ee02-7040-bdc3-e535b9b3568a"
+                      ]
+                    }
+                  },
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    },
+                    {
+                      "key": "X-RateLimit-Limit",
+                      "value": "120"
+                    },
+                    {
+                      "key": "X-RateLimit-Remaining",
+                      "value": "54"
+                    }
+                  ],
+                  "body": "{\n  \"message\": null,\n  \"data\": {\n    \"key\": \"schedule:01a15198-ee02-7040-bdc3-e535b9b3568a\",\n    \"target\": {\n      \"schedule_ids\": [\n        \"01a15198-ee18-7108-8508-b520d8f5f338\",\n        \"01a15198-ee02-7040-bdc3-e535b9b3568a\"\n      ]\n    },\n    \"kind\": {\n      \"value\": \"echeance\",\n      \"label\": \"Échéance hebdomadaire\"\n    },\n    \"short\": \"Échéance 1/2\",\n    \"title\": \"Échéance 1/2 · Résidence Les Acacias\",\n    \"site\": {\n      \"id\": \"01a15198-d713-7236-b2e2-ede7ebd83788\",\n      \"title\": \"Résidence Les Acacias\"\n    },\n    \"reservation_id\": \"01a15198-def2-7227-915e-f1ec79f687a8\",\n    \"who\": \"3 ouvriers\",\n    \"amount\": 365540,\n    \"status\": {\n      \"value\": \"effectue\",\n      \"label\": \"Effectué\"\n    },\n    \"due_date\": \"2026-10-30\",\n    \"period\": {\n      \"start\": \"2026-10-24\",\n      \"end\": \"2026-10-30\"\n    },\n    \"when\": \"Payé le 19 oct. 2026\",\n    \"paid_at\": \"2026-10-19T00:39:00+00:00\",\n    \"method\": \"Wave\",\n    \"transaction_reference\": \"PAY-2026-000003\",\n    \"receipt\": {\n      \"number\": \"REC-2026-000002\",\n      \"url\": \"http://127.0.0.1:8010/api/v1/media/01a15198-f1e1-713b-90fc-976194863cc2?expires=1792372140&signature=a91c4568c2f1177274a7728b0d4c8c3c4263036fd627f2eef716fa44b11c1597\"\n    },\n    \"can_pay\": false,\n    \"contract_amount\": 745200,\n    \"paid_amount\": 588540,\n    \"remaining_amount\": 156660,\n    \"lines\": [\n      {\n        \"label\": \"Coût des ouvriers\",\n        \"amount\": 483000\n      },\n      {\n        \"label\": \"Commission O’CHANTIER 8 %\",\n        \"amount\": 38640\n      },\n      {\n        \"label\": \"Part de l’acompte déduite\",\n        \"amount\": -156100\n      },\n      {\n        \"label\": \"Montant à régler\",\n        \"amount\": 365540\n      },\n      {\n        \"label\": \"Frais opérateur Wave 1,5 %\",\n        \"amount\": 5483\n      }\n    ],\n    \"total_paid\": 371023\n  }\n}"
+                },
+                {
+                  "id": "19c71568-dad4-5d02-89de-683f61bc83a1",
+                  "name": "200 · Versement à venir (installment:)",
+                  "originalRequest": {
+                    "method": "GET",
+                    "header": [
+                      {
+                        "key": "Accept",
+                        "value": "application/json"
+                      },
+                      {
+                        "key": "Authorization",
+                        "value": "Bearer {{registered_access_token}}"
+                      }
+                    ],
+                    "url": {
+                      "raw": "{{base_url}}/promoter/payments/installment:01a15198-f3a7-7c21-b4d8-6e2f0a1b3c4d",
+                      "host": [
+                        "{{base_url}}"
+                      ],
+                      "path": [
+                        "promoter",
+                        "payments",
+                        "installment:01a15198-f3a7-7c21-b4d8-6e2f0a1b3c4d"
+                      ]
+                    }
+                  },
+                  "status": "OK",
+                  "code": 200,
+                  "_postman_previewlanguage": "json",
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    },
+                    {
+                      "key": "X-RateLimit-Limit",
+                      "value": "120"
+                    },
+                    {
+                      "key": "X-RateLimit-Remaining",
+                      "value": "54"
+                    }
+                  ],
+                  "body": "{\n  \"message\": null,\n  \"data\": {\n    \"key\": \"installment:01a15198-f3a7-7c21-b4d8-6e2f0a1b3c4d\",\n    \"target\": {\n      \"installment_id\": \"01a15198-f3a7-7c21-b4d8-6e2f0a1b3c4d\"\n    },\n    \"kind\": {\n      \"value\": \"versement\",\n      \"label\": \"Versement\"\n    },\n    \"short\": \"Versement 2/3\",\n    \"title\": \"Versement 2/3 · Résidence Les Acacias\",\n    \"site\": {\n      \"id\": \"01a15198-d713-7236-b2e2-ede7ebd83788\",\n      \"title\": \"Résidence Les Acacias\"\n    },\n    \"reservation_id\": \"01a15198-def2-7227-915e-f1ec79f687a8\",\n    \"who\": \"Acompte 30 % · Résidence Les Acacias\",\n    \"amount\": 74300,\n    \"status\": {\n      \"value\": \"a_venir\",\n      \"label\": \"À venir\"\n    },\n    \"due_date\": \"2026-10-26\",\n    \"when\": \"Échéance le 26 oct. 2026\",\n    \"installment\": {\n      \"group_id\": \"4d0c6b1e-2f3a-4c5d-8e9f-0a1b2c3d4e5f\",\n      \"sequence\": 2,\n      \"count\": 3\n    },\n    \"paid_at\": null,\n    \"method\": null,\n    \"transaction_reference\": null,\n    \"receipt\": null,\n    \"can_pay\": true,\n    \"contract_amount\": 745200,\n    \"paid_amount\": 74400,\n    \"remaining_amount\": 670800,\n    \"lines\": null,\n    \"total_paid\": null\n  }\n}"
                 }
               ]
             }
@@ -23312,6 +23518,12 @@
       "value": "",
       "type": "string",
       "description": "Échéance affichée dans « Détail paiement »."
+    },
+    {
+      "key": "payment_key",
+      "value": "",
+      "type": "string",
+      "description": "Clé d’une ligne de « Paiements » (proposal:…, schedule:…, installment:…) affichée dans « Détail paiement (par clé) »."
     },
     {
       "key": "payment_phone",
