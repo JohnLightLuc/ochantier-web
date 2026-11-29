@@ -184,6 +184,89 @@ class ContractorPayments
     }
 
     /**
+     * Vérifie auprès du prestataire les paiements ouverts des entrepreneurs dont l’heure de vérification est passée,
+     * puis expire ceux qu’il dit toujours en attente après leur date d’expiration. Deux exécutions simultanées ne
+     * prennent pas les mêmes paiements.
+     *
+     * @return array{checked: int, succeeded: int, failed: int, expired: int, pending: int}
+     */
+    public function reconcile(int $limit = 50): array
+    {
+        $ids = DB::transaction(function () use ($limit): array {
+            $due = PaymentTransaction::query()
+                ->where('direction', PaymentTransactionDirection::Encaissement)
+                ->where('payer_type', (new Contractor)->getMorphClass())
+                ->whereIn('status', PromoterPayments::OPEN)
+                ->whereNotNull('next_check_at')
+                ->where('next_check_at', '<=', now())
+                ->orderBy('next_check_at')
+                ->limit($limit)
+                ->lock('for update skip locked')
+                ->get();
+
+            foreach ($due as $transaction) {
+                $transaction->forceFill([
+                    'next_check_at' => now()->addMinutes(min(15, 2 ** min($transaction->check_attempts, 4))),
+                    'check_attempts' => $transaction->check_attempts + 1,
+                ])->save();
+            }
+
+            return $due->modelKeys();
+        });
+
+        $counts = ['checked' => count($ids), 'succeeded' => 0, 'failed' => 0, 'expired' => 0, 'pending' => 0];
+
+        foreach ($ids as $id) {
+            try {
+                $key = match ($this->check(PaymentTransaction::query()->findOrFail($id))->status) {
+                    PaymentTransactionStatus::Reussie => 'succeeded',
+                    PaymentTransactionStatus::Echouee => 'failed',
+                    PaymentTransactionStatus::Expiree => 'expired',
+                    default => 'pending',
+                };
+            } catch (Throwable $exception) {
+                // Un paiement qui ne peut pas être traité ne bloque pas les suivants : il reste ouvert et sera revérifié.
+                report($exception);
+                $key = 'pending';
+            }
+
+            $counts[$key]++;
+        }
+
+        return $counts;
+    }
+
+    /**
+     * Demande au prestataire l’état d’un paiement ouvert. S’il ne répond pas, rien ne change : l’issue reste inconnue.
+     */
+    public function check(PaymentTransaction $transaction): PaymentTransaction
+    {
+        if ($transaction->check_attempts >= PromoterPayments::CHECKS_BEFORE_ALERT) {
+            Log::critical('Paiement toujours sans issue après plusieurs vérifications', ['reference' => $transaction->reference, 'statut' => $transaction->status->value, 'verifications' => $transaction->check_attempts]);
+        }
+
+        try {
+            $result = $this->gateway->status($transaction);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return $transaction;
+        }
+
+        if ($result->status === PaymentTransactionStatus::EnAttente->value && $transaction->expires_at?->isPast()) {
+            return DB::transaction(function () use ($transaction): PaymentTransaction {
+                $locked = PaymentTransaction::query()->lockForUpdate()->findOrFail($transaction->getKey());
+
+                return in_array($locked->status, PromoterPayments::OPEN, true)
+                    ? $this->close($locked, $locked->status, PaymentTransactionStatus::Expiree, TransactionStatusSource::Rapprochement)
+                    : $locked;
+            });
+        }
+
+        return $this->resolve($transaction, $result, TransactionStatusSource::Rapprochement);
+    }
+
+    /**
      * Paiement encaissé : ce qui est payé est revérifié puis appliqué. S’il ne peut plus l’être (offre déjà réglée,
      * ouvrier réservé ailleurs, facture modifiée), l’argent a quand même été reçu : le paiement est « réussi », marqué
      * non appliqué et signalé pour remboursement.

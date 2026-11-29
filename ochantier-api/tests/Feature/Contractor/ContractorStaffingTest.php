@@ -207,6 +207,78 @@ class ContractorStaffingTest extends ContractorMarketTestCase
         $this->assertNotNull($transaction->next_check_at);
         $this->assertSame(StaffingRequestStatus::Offre, StaffingRequest::query()->findOrFail($id)->status);
         $this->assertSame(0, Assignment::query()->count());
+
+        // Le prestataire ne connaît pas la demande : la vérification la clôt et libère l’offre.
+        $this->travel(3)->minutes();
+        $this->artisan('ochantier:reconcile-payments')->assertSuccessful();
+        $this->assertSame(PaymentTransactionStatus::Echouee, $this->deposit($id)->status);
+        $this->assertFalse(app(PaymentHolds::class)->isHeld('staffing_request', $id));
+    }
+
+    public function test_the_scheduled_check_applies_a_deposit_validated_on_the_phone(): void
+    {
+        $id = $this->offered();
+        $this->pay($id, '0712341111')->assertJsonPath('data.transaction.status.value', 'en_attente');
+
+        $this->travel(2)->minutes();
+        $this->artisan('ochantier:reconcile-payments')->assertSuccessful();
+        $this->artisan('ochantier:reconcile-payments')->assertSuccessful();
+
+        $this->assertSame(PaymentTransactionStatus::Reussie, $this->deposit($id)->status);
+        $this->assertSame(StaffingRequestStatus::Payee, StaffingRequest::query()->findOrFail($id)->status);
+        $this->assertSame(1, Assignment::query()->count());
+        $this->assertSame(1, Notification::query()->where('event_code', 'staffing.paid')->count());
+    }
+
+    public function test_a_deposit_never_validated_expires_and_frees_the_offer(): void
+    {
+        $id = $this->offered();
+        $this->pay($id, '0712342222');
+
+        $this->travel(5)->minutes();
+        $this->artisan('ochantier:reconcile-payments')->assertSuccessful();
+        $this->assertSame(PaymentTransactionStatus::EnAttente, $this->deposit($id)->status);
+
+        $this->travel(10)->minutes();
+        $this->artisan('ochantier:reconcile-payments')->assertSuccessful();
+
+        $transaction = $this->deposit($id);
+        $this->assertSame(PaymentTransactionStatus::Expiree, $transaction->status);
+        $this->assertNull($transaction->next_check_at);
+        $this->assertSame(StaffingRequestStatus::Offre, StaffingRequest::query()->findOrFail($id)->status);
+        $this->assertFalse(app(PaymentHolds::class)->isHeld('staffing_request', $id));
+    }
+
+    public function test_a_signed_webhook_applies_a_pending_deposit_exactly_once(): void
+    {
+        config(['services.payments.simulation_webhook_secret' => 'secret-de-test']);
+        $id = $this->offered();
+        $this->pay($id, '0712341111');
+        $transaction = $this->deposit($id);
+        $payload = ['event_id' => 'evt-pro-1', 'reference' => $transaction->reference, 'status' => 'reussie', 'amount' => $transaction->amount + $transaction->fees_amount, 'currency' => 'XOF'];
+
+        $this->webhook($payload)->assertOk()->assertJsonPath('message', 'Notification traitée.');
+        $this->webhook($payload)->assertOk()->assertJsonPath('message', 'Notification déjà reçue.');
+
+        $this->assertSame(PaymentTransactionStatus::Reussie, $this->deposit($id)->status);
+        $this->assertSame(1, Assignment::query()->count());
+        $this->assertSame(1, Notification::query()->where('event_code', 'staffing.paid')->count());
+        $this->assertSame('webhook', $this->deposit($id)->statusHistories()->where('to_status', 'reussie')->sole()->source->value);
+    }
+
+    public function test_a_webhook_with_another_amount_is_ignored(): void
+    {
+        config(['services.payments.simulation_webhook_secret' => 'secret-de-test']);
+        $id = $this->offered();
+        $this->pay($id, '0712341111');
+        $transaction = $this->deposit($id);
+
+        $this->webhook(['event_id' => 'evt-pro-2', 'reference' => $transaction->reference, 'status' => 'reussie', 'amount' => 100, 'currency' => 'XOF'])
+            ->assertOk()
+            ->assertJsonPath('message', 'Notification ignorée.');
+
+        $this->assertSame(PaymentTransactionStatus::EnAttente, $this->deposit($id)->status);
+        $this->assertSame(0, Assignment::query()->count());
     }
 
     public function test_a_refused_deposit_frees_the_offer_for_another_attempt(): void
@@ -289,6 +361,20 @@ class ContractorStaffingTest extends ContractorMarketTestCase
     private function deposit(string $id): PaymentTransaction
     {
         return PaymentTransaction::query()->where('purpose', PaymentTransactionPurpose::Effectifs->value)->where('metadata->staffing_request_id', $id)->latest()->firstOrFail();
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function webhook(array $payload): TestResponse
+    {
+        $body = (string) json_encode($payload);
+
+        return $this->call('POST', '/api/v1/webhooks/payments/simulation', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_X_SIMULATION_SIGNATURE' => hash_hmac('sha256', $body, 'secret-de-test'),
+        ], $body);
     }
 
     private function day(int $days): string
