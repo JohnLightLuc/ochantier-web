@@ -4,14 +4,20 @@ namespace Tests\Feature\Contractor;
 
 use App\Enums\ContractorVerificationStatus;
 use App\Enums\PaymentTransactionPurpose;
+use App\Enums\PaymentTransactionStatus;
 use App\Enums\SubscriptionStatus;
+use App\Enums\TransactionStatusSource;
 use App\Models\Notification;
 use App\Models\Offer;
 use App\Models\PaymentTransaction;
 use App\Models\Subscription;
+use App\Models\SubscriptionInvoice;
 use App\Models\Worker;
+use App\Support\Contractor\ContractorPayments;
 use App\Support\Contractor\ContractorSubscriptions;
+use App\Support\Payments\GatewayResult;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
 class ContractorSubscriptionTest extends ContractorMarketTestCase
@@ -129,6 +135,37 @@ class ContractorSubscriptionTest extends ContractorMarketTestCase
         $this->assertTrue(Notification::query()->where('recipient_id', $this->user->id)->where('event_code', 'subscription.expired')->exists());
     }
 
+    public function test_a_subscription_awaiting_validation_is_activated_once_collected(): void
+    {
+        $this->pay('entrepreneur_essentiel', 'abonnement-attente', '0712341111')
+            ->assertJsonPath('data.transaction.status.value', 'en_attente')
+            ->assertJsonPath('data.current.subscribed', false);
+        $this->pay('entrepreneur_pro', 'abonnement-autre')
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.payment.0', 'Un paiement est déjà en cours pour cet élément. Patientez quelques instants avant de réessayer.');
+
+        $transaction = PaymentTransaction::query()->where('purpose', PaymentTransactionPurpose::Abonnement->value)->sole();
+        app(ContractorPayments::class)->resolve($transaction, GatewayResult::succeeded('SIM-ABO'), TransactionStatusSource::Webhook);
+
+        $this->assertSame(PaymentTransactionStatus::Reussie, $transaction->refresh()->status);
+        $this->assertSame(1, SubscriptionInvoice::query()->count());
+        $this->getJson('/api/v1/contractor/subscription')
+            ->assertJsonPath('data.current.plan.code', 'entrepreneur_essentiel')
+            ->assertJsonPath('data.current.status.value', 'actif')
+            ->assertJsonPath('data.invoices.0.status.value', 'payee');
+        $this->assertTrue(Notification::query()->where('recipient_id', $this->user->id)->where('event_code', 'subscription.paid')->exists());
+    }
+
+    public function test_an_idempotency_key_never_returns_the_payment_of_another_account(): void
+    {
+        $this->pay('entrepreneur_essentiel', 'cle-partagee')->assertCreated();
+        PaymentTransaction::query()->where('idempotency_key', 'cle-partagee')->sole()->forceFill(['payer_id' => (string) Str::uuid()])->save();
+
+        $this->pay('entrepreneur_pro', 'cle-partagee')
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.idempotency_key.0', 'Cette clé d’idempotence est déjà utilisée.');
+    }
+
     /**
      * @param  list<Worker>  $workers
      */
@@ -141,9 +178,9 @@ class ContractorSubscriptionTest extends ContractorMarketTestCase
         ]);
     }
 
-    private function pay(string $plan, string $key): TestResponse
+    private function pay(string $plan, string $key, string $phone = '0712345678'): TestResponse
     {
-        return $this->postJson('/api/v1/contractor/subscription', ['plan_code' => $plan, 'operator_code' => 'orange_money', 'dial_code' => '225', 'phone_number' => '0712345678'], ['Idempotency-Key' => $key]);
+        return $this->postJson('/api/v1/contractor/subscription', ['plan_code' => $plan, 'operator_code' => 'orange_money', 'dial_code' => '225', 'phone_number' => $phone], ['Idempotency-Key' => $key]);
     }
 
     private function day(int $days): string

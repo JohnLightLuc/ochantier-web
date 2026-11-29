@@ -6,7 +6,9 @@ use App\Enums\AssignmentStatus;
 use App\Enums\AvailabilityStatus;
 use App\Enums\ContractorVerificationStatus;
 use App\Enums\PaymentTransactionPurpose;
+use App\Enums\PaymentTransactionStatus;
 use App\Enums\StaffingRequestStatus;
+use App\Enums\TransactionStatusSource;
 use App\Models\Admin;
 use App\Models\Assignment;
 use App\Models\Notification;
@@ -15,6 +17,9 @@ use App\Models\PaymentTransaction;
 use App\Models\StaffingRequest;
 use App\Support\Auth\AdminSessions;
 use App\Support\Auth\DeviceContext;
+use App\Support\Contractor\ContractorPayments;
+use App\Support\Payments\GatewayResult;
+use App\Support\Payments\PaymentHolds;
 use Illuminate\Testing\TestResponse;
 
 class ContractorStaffingTest extends ContractorMarketTestCase
@@ -164,6 +169,90 @@ class ContractorStaffingTest extends ContractorMarketTestCase
         $this->assertNotSame($first->id, $line->workers()->sole()->worker_id);
     }
 
+    public function test_a_deposit_awaiting_validation_is_applied_once_the_provider_confirms_it(): void
+    {
+        $id = $this->offered();
+
+        $this->pay($id, '0712341111')->assertJsonPath('data.transaction.status.value', 'en_attente');
+        $transaction = $this->deposit($id);
+        $this->assertSame(StaffingRequestStatus::Offre, StaffingRequest::query()->findOrFail($id)->status);
+        $this->assertSame(0, Assignment::query()->count());
+        $this->assertSame(['type' => 'wait_push'], $transaction->metadata['next_action']);
+
+        $this->pay($id, '0712345678', 'autre-cle')
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.payment.0', 'Un paiement est déjà en cours pour cet élément. Patientez quelques instants avant de réessayer.');
+
+        $payments = app(ContractorPayments::class);
+        $payments->resolve($transaction, GatewayResult::succeeded('SIM-CONFIRME'), TransactionStatusSource::Rapprochement);
+        $payments->resolve($transaction, GatewayResult::succeeded('SIM-CONFIRME'), TransactionStatusSource::Webhook);
+
+        $transaction->refresh();
+        $this->assertSame(PaymentTransactionStatus::Reussie, $transaction->status);
+        $this->assertSame('SIM-CONFIRME', $transaction->provider_reference);
+        $this->assertSame(StaffingRequestStatus::Payee, StaffingRequest::query()->findOrFail($id)->status);
+        $this->assertSame($transaction->id, StaffingRequest::query()->findOrFail($id)->deposit_transaction_id);
+        $this->assertSame(1, Assignment::query()->where('status', AssignmentStatus::Confirmee->value)->count());
+        $this->assertSame(1, Notification::query()->where('recipient_id', $this->user->id)->where('event_code', 'staffing.paid')->count());
+        $this->assertSame(['initiee', 'en_attente', 'reussie'], $transaction->statusHistories()->orderBy('created_at')->pluck('to_status')->map(fn ($status) => $status->value)->all());
+    }
+
+    public function test_an_unreachable_provider_leaves_the_deposit_open_for_verification(): void
+    {
+        $id = $this->offered();
+
+        $this->pay($id, '0712343333')->assertJsonPath('data.transaction.status.value', 'initiee');
+
+        $transaction = $this->deposit($id);
+        $this->assertNotNull($transaction->next_check_at);
+        $this->assertSame(StaffingRequestStatus::Offre, StaffingRequest::query()->findOrFail($id)->status);
+        $this->assertSame(0, Assignment::query()->count());
+    }
+
+    public function test_a_refused_deposit_frees_the_offer_for_another_attempt(): void
+    {
+        $id = $this->offered();
+
+        $this->pay($id, '0712340000', 'essai-1')->assertJsonPath('data.transaction.status.value', 'echouee');
+        $this->assertSame(StaffingRequestStatus::Offre, StaffingRequest::query()->findOrFail($id)->status);
+
+        $this->pay($id, '0712345678', 'essai-2')->assertCreated()->assertJsonPath('data.transaction.status.value', 'reussie');
+        $this->assertSame(1, Assignment::query()->count());
+    }
+
+    public function test_an_installment_awaiting_validation_is_paid_once_collected(): void
+    {
+        $id = $this->offered();
+        $this->pay($id)->assertCreated();
+        $installment = StaffingRequest::query()->findOrFail($id)->installments()->orderBy('sequence')->firstOrFail();
+
+        $this->postJson("/api/v1/contractor/payments/installments/{$installment->id}/pay", ['operator_code' => 'orange_money', 'dial_code' => '225', 'phone_number' => '0712341111'], ['Idempotency-Key' => 'semaine-attente'])
+            ->assertJsonPath('data.transaction.status.value', 'en_attente');
+        $this->assertSame('a_payer', $installment->refresh()->status);
+
+        $transaction = PaymentTransaction::query()->where('idempotency_key', 'semaine-attente')->sole();
+        app(ContractorPayments::class)->resolve($transaction, GatewayResult::succeeded('SIM-SEMAINE'), TransactionStatusSource::Rapprochement);
+
+        $this->assertSame('payee', $installment->refresh()->status);
+        $this->assertSame($transaction->id, $installment->payment_transaction_id);
+    }
+
+    public function test_a_deposit_collected_when_the_offer_is_no_longer_payable_is_flagged_for_refund(): void
+    {
+        $id = $this->offered();
+        $this->pay($id, '0712341111');
+        StaffingRequest::query()->findOrFail($id)->update(['status' => StaffingRequestStatus::Annulee]);
+
+        app(ContractorPayments::class)->resolve($this->deposit($id), GatewayResult::succeeded('SIM-TARDIF'), TransactionStatusSource::Webhook);
+
+        $transaction = $this->deposit($id);
+        $this->assertSame(PaymentTransactionStatus::Reussie, $transaction->status);
+        $this->assertEquals(['status' => 'non_applique', 'reason' => 'Cette offre n’est plus en attente de paiement.'], $transaction->metadata['settlement']);
+        $this->assertSame(0, Assignment::query()->count());
+        $this->assertFalse(Notification::query()->where('event_code', 'staffing.paid')->exists());
+        $this->assertFalse(app(PaymentHolds::class)->isHeld('staffing_request', $id));
+    }
+
     /**
      * @param  array<string, mixed>|null  $data
      */
@@ -179,9 +268,27 @@ class ContractorStaffingTest extends ContractorMarketTestCase
         ]);
     }
 
-    private function pay(string $id): TestResponse
+    private function pay(string $id, string $phone = '0712345678', ?string $key = null): TestResponse
     {
-        return $this->postJson("/api/v1/contractor/sites/{$this->site}/staffing-requests/{$id}/pay", ['operator_code' => 'orange_money', 'dial_code' => '225', 'phone_number' => '0712345678'], ['Idempotency-Key' => 'effectifs-'.$id]);
+        return $this->postJson("/api/v1/contractor/sites/{$this->site}/staffing-requests/{$id}/pay", ['operator_code' => 'orange_money', 'dial_code' => '225', 'phone_number' => $phone], ['Idempotency-Key' => $key ?? 'effectifs-'.$id]);
+    }
+
+    /**
+     * Recherche d’un maçon, avec l’offre construite par la simulation.
+     */
+    private function offered(): string
+    {
+        $this->worker('Yao Koffi', 'macon', 20000);
+        $id = $this->publish(['start_date' => $this->day(10), 'days' => 7, 'lines' => [['trade_id' => $this->trade('macon'), 'headcount' => 1, 'daily_rate' => 20000]]])->assertCreated()->json('data.id');
+        $this->artisan('ochantier:simulate-staffing')->assertSuccessful();
+        $this->assertSame(StaffingRequestStatus::Offre, StaffingRequest::query()->findOrFail($id)->status);
+
+        return $id;
+    }
+
+    private function deposit(string $id): PaymentTransaction
+    {
+        return PaymentTransaction::query()->where('purpose', PaymentTransactionPurpose::Effectifs->value)->where('metadata->staffing_request_id', $id)->latest()->firstOrFail();
     }
 
     private function day(int $days): string

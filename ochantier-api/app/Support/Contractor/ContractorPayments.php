@@ -10,20 +10,42 @@ use App\Models\Contractor;
 use App\Models\PaymentOperator;
 use App\Models\PaymentTransaction;
 use App\Models\User;
+use App\Support\Payments\GatewayResult;
 use App\Support\Payments\PaymentGateway;
+use App\Support\Payments\PaymentHolds;
 use App\Support\PhoneNumber;
 use App\Support\Pricing\PricingRules;
-use Closure;
+use App\Support\Promoter\PromoterPayments;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /**
- * Paiements Mobile Money de l’entrepreneur (acompte et échéances d’une recherche d’effectifs) : détail avec les
- * frais de l’opérateur, encaissement idempotent, puis règlement de ce qui est payé dès que le paiement réussit.
+ * Paiements Mobile Money de l’entrepreneur : acompte et échéances d’une recherche d’effectifs, abonnement.
+ *
+ * Comme pour le promoteur, la demande est enregistrée avant l’appel au prestataire et l’élément payé est retenu le
+ * temps du paiement. Le paiement peut aboutir aussitôt (prestataire simulé), rester en attente de validation sur le
+ * téléphone ou sur la page de l’opérateur, ou rester sans issue connue (prestataire injoignable) : il est alors
+ * conclu par le webhook ou par la vérification planifiée. Ce qui est payé est décrit par sa cible (metadata.kind et
+ * identifiants), revérifiée puis appliquée une seule fois à l’encaissement ; un encaissement qui ne peut plus être
+ * appliqué est « réussi, non appliqué » et signalé pour remboursement.
  */
 class ContractorPayments
 {
-    public function __construct(private PaymentGateway $gateway, private PricingRules $pricing) {}
+    /**
+     * Cibles d’un paiement : kind => identifiant retenu le temps du paiement [type de retenue, clé de metadata].
+     *
+     * @var array<string, array{0: string, 1: string|null}>
+     */
+    private const TARGETS = [
+        'acompte' => ['staffing_request', 'staffing_request_id'],
+        'echeance' => ['staffing_installment', 'staffing_installment_id'],
+        'abonnement' => ['contractor_subscription', null],
+    ];
+
+    public function __construct(private PaymentGateway $gateway, private PricingRules $pricing, private PaymentHolds $holds) {}
 
     /**
      * Opérateurs proposés au paiement : actifs et ouverts à l’encaissement.
@@ -63,28 +85,206 @@ class ContractorPayments
     }
 
     /**
-     * Encaisse le montant ; une même clé d’idempotence renvoie le paiement déjà demandé. $settle règle ce qui est
-     * payé, dans la même transaction que le passage du paiement à « réussi ».
+     * Paiement déjà demandé par ce compte avec cette clé d’idempotence, jamais celui d’un autre.
+     */
+    public function requested(Contractor $contractor, string $idempotencyKey): ?PaymentTransaction
+    {
+        return PaymentTransaction::query()
+            ->where('idempotency_key', $idempotencyKey)
+            ->where('payer_type', $contractor->getMorphClass())
+            ->where('payer_id', $contractor->getKey())
+            ->first();
+    }
+
+    /**
+     * Refuse de préparer un paiement (facture…) si un autre paiement de cet élément est déjà en cours.
+     *
+     * @param  array{kind: string}&array<string, mixed>  $target
+     */
+    public function ensureNotInProgress(Contractor $contractor, array $target): void
+    {
+        if ($this->holds->isHeld(...$this->heldTarget($contractor, $target))) {
+            throw ValidationException::withMessages(['payment' => 'Un paiement est déjà en cours pour cet élément. Patientez quelques instants avant de réessayer.']);
+        }
+    }
+
+    /**
+     * Demande le paiement. Une même clé d’idempotence renvoie le paiement déjà demandé ; un second paiement du même
+     * élément est refusé tant que le premier n’a pas abouti, échoué ou expiré.
      *
      * @param  list<array{label: string, amount: int}>  $lines
-     * @param  array<string, mixed>  $metadata
-     * @param  Closure(PaymentTransaction): void  $settle
+     * @param  array{kind: string}&array<string, mixed>  $target  Ce qui est payé (kind : acompte, echeance, abonnement) et ses identifiants.
      * @param  array<string, mixed>  $attributes  Colonnes du paiement (facture d’abonnement…).
      */
-    public function pay(Contractor $contractor, User $user, string $label, array $lines, int $amount, PaymentOperator $operator, PhoneNumber $phone, string $idempotencyKey, array $metadata, Closure $settle, PaymentTransactionPurpose $purpose = PaymentTransactionPurpose::Effectifs, array $attributes = []): PaymentTransaction
+    public function pay(Contractor $contractor, User $user, string $label, array $lines, int $amount, PaymentOperator $operator, PhoneNumber $phone, string $idempotencyKey, array $target, PaymentTransactionPurpose $purpose = PaymentTransactionPurpose::Effectifs, array $attributes = []): PaymentTransaction
     {
-        if ($existing = PaymentTransaction::query()->where('idempotency_key', $idempotencyKey)->first()) {
+        if ($existing = $this->requested($contractor, $idempotencyKey)) {
             return $existing;
         }
 
-        // Ce paiement est appliqué dans la requête : il n’est sûr qu’avec un prestataire qui répond aussitôt. Avec un
-        // prestataire réel (réponse « en attente », webhook), il serait marqué échoué alors que le payeur est débité.
-        if ($this->gateway->name() !== 'simulation') {
-            throw ValidationException::withMessages(['operator_code' => 'Le paiement en ligne n’est pas encore disponible dans cet espace.']);
+        $quote = $this->quote($lines, $amount, $operator);
+        $holder = $this->holds->holder($contractor->getMorphClass(), (string) $contractor->getKey(), $idempotencyKey);
+        $this->holds->acquire([$this->heldTarget($contractor, $target)], $holder);
+
+        try {
+            $transaction = DB::transaction(fn (): PaymentTransaction => $this->initiate($contractor, $user, $label, $quote, $operator, $phone, $idempotencyKey, $target, $purpose, $attributes));
+        } catch (UniqueConstraintViolationException $exception) {
+            $this->holds->release($holder);
+
+            if (! str_contains($exception->getMessage(), 'payment_transactions_idempotency_key_unique')) {
+                throw $exception;
+            }
+
+            // La même clé vient d’être enregistrée par une requête simultanée de ce compte, ou appartient à un autre.
+            return $this->requested($contractor, $idempotencyKey)
+                ?? throw ValidationException::withMessages(['idempotency_key' => 'Cette clé d’idempotence est déjà utilisée.']);
+        } catch (Throwable $exception) {
+            $this->holds->release($holder);
+
+            throw $exception;
         }
 
-        $quote = $this->quote($lines, $amount, $operator);
+        $this->holds->attach($holder, $transaction);
 
+        try {
+            $result = $this->gateway->collect($operator, $phone, $quote['total'], $transaction->reference);
+        } catch (Throwable $exception) {
+            // Issue inconnue, jamais un échec : le paiement reste ouvert, retenu, et sera vérifié auprès du prestataire.
+            report($exception);
+
+            return $transaction->refresh();
+        }
+
+        return $this->resolve($transaction, $result, TransactionStatusSource::Api, $user);
+    }
+
+    /**
+     * Applique à un paiement l’issue annoncée par le prestataire (réponse à la demande, webhook ou vérification) :
+     * réussi, il est appliqué une seule fois ; en attente, il reste ouvert ; échoué, il est clos. Un paiement déjà
+     * clos ne change plus, sauf un paiement expiré ou échoué que le prestataire confirme avoir encaissé.
+     */
+    public function resolve(PaymentTransaction $transaction, GatewayResult $result, TransactionStatusSource $source, ?User $actor = null, ?string $webhookEventId = null): PaymentTransaction
+    {
+        return DB::transaction(function () use ($transaction, $result, $source, $actor, $webhookEventId): PaymentTransaction {
+            $locked = PaymentTransaction::query()->lockForUpdate()->findOrFail($transaction->getKey());
+            $from = $locked->status;
+            $status = PaymentTransactionStatus::from($result->status);
+            $late = in_array($from, [PaymentTransactionStatus::Expiree, PaymentTransactionStatus::Echouee], true) && $status === PaymentTransactionStatus::Reussie;
+
+            if (! in_array($from, PromoterPayments::OPEN, true) && ! $late) {
+                return $locked;
+            }
+
+            return match ($status) {
+                PaymentTransactionStatus::Reussie => $this->confirm($locked, $from, $result, $source, $actor, $webhookEventId),
+                PaymentTransactionStatus::EnAttente => $this->wait($locked, $from, $result, $source, $webhookEventId),
+                default => $this->close($locked, $from, PaymentTransactionStatus::Echouee, $source, $result, $webhookEventId),
+            };
+        });
+    }
+
+    /**
+     * Paiement encaissé : ce qui est payé est revérifié puis appliqué. S’il ne peut plus l’être (offre déjà réglée,
+     * ouvrier réservé ailleurs, facture modifiée), l’argent a quand même été reçu : le paiement est « réussi », marqué
+     * non appliqué et signalé pour remboursement.
+     */
+    private function confirm(PaymentTransaction $transaction, PaymentTransactionStatus $from, GatewayResult $result, TransactionStatusSource $source, ?User $actor, ?string $webhookEventId): PaymentTransaction
+    {
+        $user = $actor ?? User::query()->find($transaction->initiated_by_id);
+        $completed = [
+            'status' => PaymentTransactionStatus::Reussie,
+            'provider_reference' => $result->providerReference ?? $transaction->provider_reference,
+            'completed_at' => now(),
+            'next_check_at' => null,
+        ];
+
+        try {
+            DB::transaction(function () use ($transaction, $user, $completed, $from, $source, $webhookEventId): void {
+                if (! $user) {
+                    throw ValidationException::withMessages(['payment' => 'Le compte qui a payé est introuvable.']);
+                }
+
+                $this->settle($transaction, $user);
+                $transaction->forceFill($completed)->save();
+                $this->history($transaction, $from, PaymentTransactionStatus::Reussie, $source === TransactionStatusSource::Api ? $user : null, $source, $webhookEventId);
+            });
+        } catch (ValidationException $exception) {
+            $reason = (string) collect($exception->errors())->flatten()->first();
+            $transaction->forceFill([...$completed, 'metadata' => [...$transaction->metadata, 'settlement' => ['status' => 'non_applique', 'reason' => $reason]]])->save();
+            $this->history($transaction, $from, PaymentTransactionStatus::Reussie, null, $source, $webhookEventId);
+            Log::critical('Paiement encaissé non appliqué : remboursement à traiter', ['reference' => $transaction->reference, 'montant' => $transaction->amount + $transaction->fees_amount, 'raison' => $reason]);
+        }
+
+        $this->holds->releaseFor($transaction);
+
+        return $transaction->refresh();
+    }
+
+    /**
+     * Applique ce qui est payé, d’après la cible enregistrée avec la demande.
+     */
+    private function settle(PaymentTransaction $transaction, User $user): void
+    {
+        match ($transaction->metadata['kind'] ?? null) {
+            'acompte' => app(ContractorStaffing::class)->settleDeposit($transaction, $user),
+            'echeance' => app(ContractorStaffing::class)->settleInstallment($transaction),
+            'abonnement' => app(ContractorSubscriptions::class)->settlePayment($transaction),
+            default => throw ValidationException::withMessages(['payment' => 'Ce paiement ne peut pas être appliqué automatiquement.']),
+        };
+    }
+
+    /**
+     * Paiement en attente de validation : il reste ouvert et retenu jusqu’à son expiration.
+     */
+    private function wait(PaymentTransaction $transaction, PaymentTransactionStatus $from, GatewayResult $result, TransactionStatusSource $source, ?string $webhookEventId): PaymentTransaction
+    {
+        $expiresAt = $result->expiresAt ?? $transaction->expires_at ?? now()->addMinutes(PaymentHolds::HOLD_MINUTES);
+
+        $transaction->forceFill([
+            'status' => PaymentTransactionStatus::EnAttente,
+            'provider_reference' => $result->providerReference ?? $transaction->provider_reference,
+            'expires_at' => $expiresAt,
+            'next_check_at' => $from === PaymentTransactionStatus::EnAttente && $transaction->next_check_at ? $transaction->next_check_at : now()->addMinute(),
+            'metadata' => [...$transaction->metadata, 'next_action' => $result->nextAction ?? ($transaction->metadata['next_action'] ?? null)],
+        ])->save();
+
+        if ($from !== PaymentTransactionStatus::EnAttente) {
+            $this->history($transaction, $from, PaymentTransactionStatus::EnAttente, null, $source, $webhookEventId);
+        }
+
+        $this->holds->extend($transaction, $expiresAt->copy()->addMinutes(5));
+
+        return $transaction;
+    }
+
+    /**
+     * Clôt un paiement ouvert sans encaissement (échoué ou expiré) et libère ce qu’il retenait.
+     */
+    private function close(PaymentTransaction $transaction, PaymentTransactionStatus $from, PaymentTransactionStatus $to, TransactionStatusSource $source, ?GatewayResult $result = null, ?string $webhookEventId = null): PaymentTransaction
+    {
+        $transaction->forceFill([
+            'status' => $to,
+            'provider_reference' => $result?->providerReference ?? $transaction->provider_reference,
+            'failure_code' => $result?->failureCode,
+            'failure_message' => $result?->failureMessage,
+            'next_check_at' => null,
+        ])->save();
+        $this->history($transaction, $from, $to, null, $source, $webhookEventId);
+        $this->holds->releaseFor($transaction);
+
+        return $transaction;
+    }
+
+    /**
+     * Enregistre la demande de paiement, avant tout appel au prestataire. Elle sera vérifiée auprès de lui si son
+     * issue n’est pas connue aussitôt.
+     *
+     * @param  array{lines: list<array{label: string, amount: int}>, amount: int, fees: int, total: int, fee_percent: float}  $quote
+     * @param  array<string, mixed>  $target
+     * @param  array<string, mixed>  $attributes
+     */
+    private function initiate(Contractor $contractor, User $user, string $label, array $quote, PaymentOperator $operator, PhoneNumber $phone, string $idempotencyKey, array $target, PaymentTransactionPurpose $purpose, array $attributes): PaymentTransaction
+    {
         $transaction = PaymentTransaction::query()->create([
             'reference' => sprintf('PAY-%s-%06d', now()->format('Y'), DB::scalar("SELECT nextval('payment_transaction_reference_seq')")),
             'direction' => PaymentTransactionDirection::Encaissement,
@@ -99,32 +299,33 @@ class ContractorPayments
             'amount' => $quote['amount'],
             'fees_amount' => $quote['fees'],
             'status' => PaymentTransactionStatus::Initiee,
+            'expires_at' => now()->addMinutes(PaymentHolds::HOLD_MINUTES),
+            'next_check_at' => now()->addMinutes(2),
             'initiated_by_type' => $user->getMorphClass(),
             'initiated_by_id' => $user->getKey(),
-            'metadata' => [...$metadata, 'label' => $label, 'phone' => $phone->masked(), 'lines' => $quote['lines']],
+            'metadata' => [...$target, 'label' => $label, 'phone' => $phone->masked(), 'lines' => $quote['lines']],
         ]);
         $this->history($transaction, null, PaymentTransactionStatus::Initiee, $user);
 
-        $result = $this->gateway->collect($operator, $phone, $quote['total'], $transaction->reference);
-
-        if ($result->status !== PaymentTransactionStatus::Reussie->value) {
-            $transaction->forceFill(['status' => PaymentTransactionStatus::Echouee, 'provider_reference' => $result->providerReference, 'failure_code' => $result->failureCode, 'failure_message' => $result->failureMessage])->save();
-            $this->history($transaction, PaymentTransactionStatus::Initiee, PaymentTransactionStatus::Echouee, $user);
-
-            return $transaction;
-        }
-
-        return DB::transaction(function () use ($transaction, $result, $user, $settle): PaymentTransaction {
-            $settle($transaction);
-            $transaction->forceFill(['status' => PaymentTransactionStatus::Reussie, 'provider_reference' => $result->providerReference, 'completed_at' => now()])->save();
-            $this->history($transaction, PaymentTransactionStatus::Initiee, PaymentTransactionStatus::Reussie, $user);
-
-            return $transaction->refresh();
-        });
+        return $transaction;
     }
 
-    private function history(PaymentTransaction $transaction, ?PaymentTransactionStatus $from, PaymentTransactionStatus $to, User $user): void
+    /**
+     * Élément retenu le temps du paiement : [type, identifiant]. L’abonnement est retenu pour tout le compte, afin
+     * que deux formules ne soient pas payées en même temps.
+     *
+     * @param  array<string, mixed>  $target
+     * @return array{0: string, 1: string}
+     */
+    private function heldTarget(Contractor $contractor, array $target): array
     {
-        $transaction->statusHistories()->create(['from_status' => $from, 'to_status' => $to, 'source' => TransactionStatusSource::Api, 'actor_id' => $user->getKey()]);
+        [$type, $key] = self::TARGETS[$target['kind'] ?? ''] ?? throw ValidationException::withMessages(['payment' => 'Ce paiement ne peut pas être demandé.']);
+
+        return [$type, (string) ($key === null ? $contractor->getKey() : $target[$key])];
+    }
+
+    private function history(PaymentTransaction $transaction, ?PaymentTransactionStatus $from, PaymentTransactionStatus $to, ?User $user, TransactionStatusSource $source = TransactionStatusSource::Api, ?string $webhookEventId = null): void
+    {
+        $transaction->statusHistories()->create(['from_status' => $from, 'to_status' => $to, 'source' => $source, 'webhook_event_id' => $webhookEventId, 'actor_id' => $user?->getKey()]);
     }
 }

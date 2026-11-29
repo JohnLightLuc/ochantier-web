@@ -4,7 +4,6 @@ namespace App\Support\Contractor;
 
 use App\Enums\AssignmentStatus;
 use App\Enums\AvailabilityStatus;
-use App\Enums\PaymentTransactionStatus;
 use App\Enums\PricingVariable;
 use App\Enums\StaffingRequestStatus;
 use App\Enums\WorkerVerificationStatus;
@@ -162,38 +161,49 @@ class ContractorStaffing
     }
 
     /**
-     * « Accepter et payer » : acompte et frais de service. Le paiement réussi affecte les ouvriers retenus à
-     * l’équipe (confirmés), crée les échéances du solde et relance la recherche des ouvriers manquants.
+     * « Accepter et payer » : acompte et frais de service. Le paiement encaissé (aussitôt, ou plus tard par le
+     * webhook ou la vérification) affecte les ouvriers retenus à l’équipe : voir settleDeposit().
      */
     public function payDeposit(StaffingRequest $request, User $user, PaymentOperator $operator, PhoneNumber $phone, string $idempotencyKey): PaymentTransaction
     {
-        if ($existing = PaymentTransaction::query()->where('idempotency_key', $idempotencyKey)->first()) {
+        $request->loadMissing(['contractor', 'site', 'lines.workers.worker.workerTrades']);
+
+        if ($existing = $this->payments->requested($request->contractor, $idempotencyKey)) {
             return $existing;
         }
 
         $this->ensureOffer($request);
-        $request->loadMissing(['contractor', 'site', 'lines.workers.worker.workerTrades']);
+        $this->ensureWorkersAvailable($request);
 
-        foreach ($request->lines as $line) {
-            foreach ($line->workers as $proposed) {
-                if ($this->team->conflict($proposed->worker, CarbonImmutable::parse($request->start_date), CarbonImmutable::parse($request->end_date))) {
-                    throw ValidationException::withMessages(['staffing_request' => trim($proposed->worker->first_name.' '.$proposed->worker->last_name).' n’est plus disponible : une nouvelle offre est nécessaire.']);
-                }
-            }
-        }
-
-        $transaction = $this->payments->pay($request->contractor, $user, 'Acompte '.$request->reference.' · '.$request->site->label, $this->depositLines($request),
+        return $this->payments->pay($request->contractor, $user, 'Acompte '.$request->reference.' · '.$request->site->label, $this->depositLines($request),
             $request->deposit_amount + $request->service_fee_amount, $operator, $phone, $idempotencyKey,
-            ['staffing_request_id' => $request->id, 'kind' => 'acompte', 'site_id' => $request->site_id],
-            fn (PaymentTransaction $transaction) => $this->confirm($request, $user, $transaction));
+            ['kind' => 'acompte', 'staffing_request_id' => $request->id, 'site_id' => $request->site_id]);
+    }
 
-        if ($transaction->status === PaymentTransactionStatus::Reussie) {
-            $this->notifier->notify($request->contractor, 'staffing.paid', 'Paiement confirmé',
-                $request->site->label.' : '.$this->found($request).' ouvriers réservés, démarrage le '.$request->start_date->format('d/m/Y').'.',
-                ['type' => 'staffing_request', 'id' => $request->id, 'site_id' => $request->site_id], $request);
+    /**
+     * Acompte encaissé : l’offre et la disponibilité des ouvriers sont revérifiées, puis les ouvriers retenus
+     * rejoignent l’équipe (confirmés), les échéances du solde sont créées et la recherche des manquants relancée.
+     * Une ValidationException laisse le paiement « réussi, non appliqué ».
+     */
+    public function settleDeposit(PaymentTransaction $transaction, User $user): void
+    {
+        $request = StaffingRequest::query()->lockForUpdate()->with(['contractor', 'site', 'lines.workers.worker.workerTrades'])->find($transaction->metadata['staffing_request_id'] ?? null)
+            ?? throw ValidationException::withMessages(['staffing_request' => 'La recherche d’effectifs payée est introuvable.']);
+
+        if ($request->status !== StaffingRequestStatus::Offre) {
+            throw ValidationException::withMessages(['staffing_request' => 'Cette offre n’est plus en attente de paiement.']);
         }
 
-        return $transaction;
+        if ((int) $request->deposit_amount + (int) $request->service_fee_amount !== (int) $transaction->amount) {
+            throw ValidationException::withMessages(['staffing_request' => 'Le montant de l’acompte a changé depuis la demande de paiement.']);
+        }
+
+        $this->ensureWorkersAvailable($request);
+        $this->confirm($request, $user, $transaction);
+
+        DB::afterCommit(fn () => $this->notifier->notify($request->contractor, 'staffing.paid', 'Paiement confirmé',
+            $request->site->label.' : '.$this->found($request).' ouvriers réservés, démarrage le '.$request->start_date->format('d/m/Y').'.',
+            ['type' => 'staffing_request', 'id' => $request->id, 'site_id' => $request->site_id], $request));
     }
 
     /**
@@ -201,7 +211,9 @@ class ContractorStaffing
      */
     public function payInstallment(StaffingInstallment $installment, User $user, PaymentOperator $operator, PhoneNumber $phone, string $idempotencyKey): PaymentTransaction
     {
-        if ($existing = PaymentTransaction::query()->where('idempotency_key', $idempotencyKey)->first()) {
+        $request = $installment->staffingRequest()->with(['contractor', 'site'])->firstOrFail();
+
+        if ($existing = $this->payments->requested($request->contractor, $idempotencyKey)) {
             return $existing;
         }
 
@@ -209,12 +221,42 @@ class ContractorStaffing
             throw ValidationException::withMessages(['installment' => 'Cette échéance est déjà payée.']);
         }
 
-        $request = $installment->staffingRequest()->with(['contractor', 'site'])->firstOrFail();
-
         return $this->payments->pay($request->contractor, $user, $installment->label.' · '.$request->reference, [['label' => $installment->label, 'amount' => $installment->amount]],
             $installment->amount, $operator, $phone, $idempotencyKey,
-            ['staffing_request_id' => $request->id, 'staffing_installment_id' => $installment->id, 'kind' => 'echeance', 'site_id' => $request->site_id],
-            fn (PaymentTransaction $transaction) => $installment->forceFill(['status' => 'payee', 'paid_at' => now(), 'payment_transaction_id' => $transaction->getKey()])->save());
+            ['kind' => 'echeance', 'staffing_request_id' => $request->id, 'staffing_installment_id' => $installment->id, 'site_id' => $request->site_id]);
+    }
+
+    /**
+     * Échéance encaissée : elle est marquée payée si elle est toujours due et de même montant.
+     */
+    public function settleInstallment(PaymentTransaction $transaction): void
+    {
+        $installment = StaffingInstallment::query()->lockForUpdate()->find($transaction->metadata['staffing_installment_id'] ?? null)
+            ?? throw ValidationException::withMessages(['installment' => 'L’échéance payée est introuvable.']);
+
+        if ($installment->status !== 'a_payer') {
+            throw ValidationException::withMessages(['installment' => 'Cette échéance est déjà payée.']);
+        }
+
+        if ((int) $installment->amount !== (int) $transaction->amount) {
+            throw ValidationException::withMessages(['installment' => 'Le montant de l’échéance a changé depuis la demande de paiement.']);
+        }
+
+        $installment->forceFill(['status' => 'payee', 'paid_at' => now(), 'payment_transaction_id' => $transaction->getKey()])->save();
+    }
+
+    /**
+     * Refuse l’offre si l’un des ouvriers proposés a été réservé ailleurs sur la période.
+     */
+    private function ensureWorkersAvailable(StaffingRequest $request): void
+    {
+        foreach ($request->lines as $line) {
+            foreach ($line->workers as $proposed) {
+                if ($this->team->conflict($proposed->worker, CarbonImmutable::parse($request->start_date), CarbonImmutable::parse($request->end_date))) {
+                    throw ValidationException::withMessages(['staffing_request' => trim($proposed->worker->first_name.' '.$proposed->worker->last_name).' n’est plus disponible : une nouvelle offre est nécessaire.']);
+                }
+            }
+        }
     }
 
     public function installmentQuote(StaffingInstallment $installment, PaymentOperator $operator): array

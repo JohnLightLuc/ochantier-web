@@ -4,7 +4,6 @@ namespace App\Support\Contractor;
 
 use App\Enums\BillingPeriod;
 use App\Enums\PaymentTransactionPurpose;
-use App\Enums\PaymentTransactionStatus;
 use App\Enums\SubscriptionInvoiceStatus;
 use App\Enums\SubscriptionStatus;
 use App\Models\Contractor;
@@ -158,10 +157,11 @@ class ContractorSubscriptions
      */
     public function subscribe(Contractor $contractor, User $user, string $planCode, PaymentOperator $operator, PhoneNumber $phone, string $idempotencyKey): PaymentTransaction
     {
-        if ($existing = PaymentTransaction::query()->where('idempotency_key', $idempotencyKey)->first()) {
+        if ($existing = $this->payments->requested($contractor, $idempotencyKey)) {
             return $existing;
         }
 
+        $this->payments->ensureNotInProgress($contractor, ['kind' => 'abonnement']);
         [$plan, $amount] = $this->target($contractor, $planCode);
         $current = $this->current($contractor);
         $pending = Subscription::query()->where('contractor_id', $contractor->getKey())->where('plan_id', $plan->getKey())->where('status', SubscriptionStatus::Suspendue->value)->latest()->first();
@@ -199,17 +199,35 @@ class ContractorSubscriptions
             ]);
         });
 
-        $transaction = $this->payments->pay($contractor, $user, $invoice->label, [['label' => $invoice->label, 'amount' => $amount]], $amount, $operator, $phone, $idempotencyKey,
-            ['subscription_invoice_id' => $invoice->id, 'kind' => 'abonnement'],
-            fn (PaymentTransaction $transaction) => $this->settle($invoice, $current),
+        return $this->payments->pay($contractor, $user, $invoice->label, [['label' => $invoice->label, 'amount' => $amount]], $amount, $operator, $phone, $idempotencyKey,
+            ['kind' => 'abonnement', 'subscription_invoice_id' => $invoice->id],
             PaymentTransactionPurpose::Abonnement, ['subscription_invoice_id' => $invoice->getKey()]);
+    }
 
-        if ($transaction->status === PaymentTransactionStatus::Reussie) {
-            $this->notifier->notify($contractor, 'subscription.paid', 'Abonnement '.$plan->name.' activé',
-                'Équipe, pointage et rapport de fin de chantier sont déverrouillés jusqu’au '.$invoice->refresh()->period_end->format('d/m/Y').'.', ['type' => 'subscription', 'id' => $invoice->subscription_id], $invoice);
+    /**
+     * Abonnement encaissé : la facture, toujours due et de même montant, est réglée et la formule activée ; celle en
+     * cours au moment de l’encaissement est résiliée si elle est différente. Une ValidationException laisse le
+     * paiement « réussi, non appliqué ».
+     */
+    public function settlePayment(PaymentTransaction $transaction): void
+    {
+        $invoice = SubscriptionInvoice::query()->lockForUpdate()->with(['plan', 'subscription.contractor'])->find($transaction->metadata['subscription_invoice_id'] ?? null)
+            ?? throw ValidationException::withMessages(['subscription' => 'La facture d’abonnement payée est introuvable.']);
+
+        if (! in_array($invoice->status, [SubscriptionInvoiceStatus::APayer, SubscriptionInvoiceStatus::EnRetard], true)) {
+            throw ValidationException::withMessages(['subscription' => 'Cette facture d’abonnement n’est plus à payer.']);
         }
 
-        return $transaction;
+        if ((int) $invoice->amount !== (int) $transaction->amount) {
+            throw ValidationException::withMessages(['subscription' => 'Le montant de l’abonnement a changé depuis la demande de paiement.']);
+        }
+
+        $contractor = $invoice->subscription->contractor;
+        $this->settle($invoice, $this->current($contractor));
+        $invoice->refresh();
+
+        DB::afterCommit(fn () => $this->notifier->notify($contractor, 'subscription.paid', 'Abonnement '.$invoice->plan->name.' activé',
+            'Équipe, pointage et rapport de fin de chantier sont déverrouillés jusqu’au '.$invoice->period_end->format('d/m/Y').'.', ['type' => 'subscription', 'id' => $invoice->subscription_id], $invoice));
     }
 
     /**
