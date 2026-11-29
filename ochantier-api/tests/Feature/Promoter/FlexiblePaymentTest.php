@@ -74,6 +74,15 @@ class FlexiblePaymentTest extends PromoterTestCase
         $this->assertSame('effectue', $versements['Versement 1/3']['status']['value']);
         $this->assertSame([], collect($rows)->where('kind.value', 'acompte')->all(), 'L’acompte réglé en plusieurs fois n’apparaît que par ses versements.');
 
+        $this->getJson('/api/v1/promoter/payments/'.$versements['Versement 3/3']['key'])
+            ->assertOk()
+            ->assertJsonPath('data.short', 'Versement 3/3')
+            ->assertJsonPath('data.can_pay', false)
+            ->assertJsonPath('data.contract_amount', $this->proposal->total_amount)
+            ->assertJsonPath('data.paid_amount', $first)
+            ->assertJsonPath('data.remaining_amount', $this->proposal->total_amount - $first);
+        $this->getJson('/api/v1/promoter/payments/'.$versements['Versement 2/3']['key'])->assertJsonPath('data.can_pay', true);
+
         $this->pay(['installment_id' => $versements['Versement 3/3']['target']['installment_id']])
             ->assertJsonValidationErrors(['installment_id' => 'Réglez d’abord le versement 2/3.']);
         $this->pay(['installment_id' => $versements['Versement 2/3']['target']['installment_id']])
@@ -101,6 +110,7 @@ class FlexiblePaymentTest extends PromoterTestCase
 
         $this->actingAsPromoter(User::factory()->promoter()->create());
         $this->pay(['installment_id' => $installment->id])->assertJsonValidationErrors(['installment_id' => 'Versement introuvable.']);
+        $this->getJson('/api/v1/promoter/payments/installment:'.$installment->id)->assertNotFound();
     }
 
     private function subscribed(): void

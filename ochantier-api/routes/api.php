@@ -237,6 +237,9 @@ Route::prefix('v1')->name('v1.')->group(function () {
                     Route::get('payments', [PaymentController::class, 'index'])->name('payments.index');
                     Route::get('payments/schedules/{schedule}', [PaymentController::class, 'show'])->name('payments.show');
                     Route::get('payments/transactions/{transaction}', [PaymentController::class, 'transaction'])->name('payments.transactions.show');
+                    Route::get('payments/{paymentKey}', [PaymentController::class, 'detail'])
+                        ->where('paymentKey', '(proposal|schedule|installment):[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
+                        ->name('payments.detail');
                     Route::get('sites/{site}/invoices', [SiteReportController::class, 'invoices'])->name('sites.invoices');
                 });
 

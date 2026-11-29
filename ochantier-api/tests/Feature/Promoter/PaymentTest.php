@@ -26,6 +26,7 @@ use Database\Seeders\CommercialOfferSeeder;
 use Database\Seeders\PlatformRulesSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
 class PaymentTest extends PromoterTestCase
@@ -420,6 +421,45 @@ class PaymentTest extends PromoterTestCase
 
         $this->postJson('/api/v1/promoter/payments', ['schedule_ids' => $week['target']['schedule_ids'], 'operator_code' => 'wave', 'dial_code' => '225', 'phone_number' => '0712345634'])
             ->assertJsonValidationErrors(['schedule_ids' => 'Cette échéance est déjà payée.']);
+    }
+
+    public function test_a_payment_is_detailed_by_its_key_with_the_contract_summary(): void
+    {
+        $this->getJson('/api/v1/promoter/payments/proposal:'.$this->proposal->id)
+            ->assertOk()
+            ->assertJsonPath('data.key', 'proposal:'.$this->proposal->id)
+            ->assertJsonPath('data.status.value', 'a_payer')
+            ->assertJsonPath('data.amount', 223000)
+            ->assertJsonPath('data.contract_amount', 745200)
+            ->assertJsonPath('data.paid_amount', 0)
+            ->assertJsonPath('data.remaining_amount', 745200)
+            ->assertJsonPath('data.lines', null);
+
+        $this->postJson('/api/v1/promoter/payments', $this->deposit())->assertCreated();
+        $week = $this->getJson('/api/v1/promoter/payments')->json('data.0');
+
+        $this->getJson('/api/v1/promoter/payments/proposal:'.$this->proposal->id)
+            ->assertOk()
+            ->assertJsonPath('data.short', 'Acompte (30 %)')
+            ->assertJsonPath('data.status.value', 'effectue')
+            ->assertJsonPath('data.paid_amount', 223000)
+            ->assertJsonPath('data.total_paid', 226345);
+
+        $this->getJson('/api/v1/promoter/payments/'.$week['key'])
+            ->assertOk()
+            ->assertJsonPath('data.key', $week['key'])
+            ->assertJsonPath('data.status.value', 'a_venir')
+            ->assertJsonPath('data.site.title', 'Résidence Les Acacias')
+            ->assertJsonPath('data.contract_amount', 745200)
+            ->assertJsonPath('data.paid_amount', 223000)
+            ->assertJsonPath('data.remaining_amount', 745200 - 223000);
+
+        $this->getJson('/api/v1/promoter/payments/schedule:'.Str::uuid())->assertNotFound();
+        $this->getJson('/api/v1/promoter/payments/reservation:'.$this->proposal->offer_id)->assertNotFound();
+
+        $this->actingAsPromoter(User::factory()->promoter()->create());
+        $this->getJson('/api/v1/promoter/payments/'.$week['key'])->assertNotFound();
+        $this->getJson('/api/v1/promoter/payments/proposal:'.$this->proposal->id)->assertNotFound();
     }
 
     public function test_the_list_is_paginated_with_limit_as_an_alias_of_per_page(): void

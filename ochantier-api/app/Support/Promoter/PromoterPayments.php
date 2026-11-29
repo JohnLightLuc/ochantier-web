@@ -40,8 +40,10 @@ use App\Support\Payments\PaymentHolds;
 use App\Support\PhoneNumber;
 use App\Support\Pricing\PricingRules;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -735,7 +737,102 @@ class PromoterPayments
      */
     public function contractProgress(PaymentSchedule $schedule): array
     {
-        $missions = Mission::query()->whereHas('need', fn (Builder $query) => $query->where('offer_id', $schedule->mission->need->offer_id))->with('pricingSnapshot', 'paymentSchedules')->get();
+        return $this->reservationProgress($schedule->mission->need->offer_id);
+    }
+
+    /**
+     * « Détail paiement » d’une ligne de « Paiements » par sa clé (proposal:…, schedule:…, installment:…), avec le
+     * résumé du contrat de sa réservation : contract_amount, paid_amount, remaining_amount. L’acompte d’une
+     * proposition déjà payé est rendu par son échéance d’acompte. Hors du compte (ou des chantiers du technicien) :
+     * introuvable.
+     *
+     * @return array<string, mixed>
+     */
+    public function detail(User $user, string $key): array
+    {
+        [$type, $id] = explode(':', $key, 2);
+        $mine = fn (Builder $query) => $this->access->scopeSites($query, $user);
+
+        [$row, $progress] = match ($type) {
+            'proposal' => $this->proposalDetail($id, $mine),
+            'schedule' => $this->scheduleDetail(PaymentSchedule::query()->whereKey($id)->whereHas('mission.site', $mine)->with('mission.need')->firstOrFail()),
+            'installment' => $this->installmentDetail($id, $mine),
+        };
+        $transaction = $row['transaction_reference'] ? PaymentTransaction::query()->where('reference', $row['transaction_reference'])->first() : null;
+
+        return [
+            ...$row,
+            'contract_amount' => $progress['total'],
+            'paid_amount' => $progress['paid'],
+            'remaining_amount' => $progress['rest'],
+            'lines' => $transaction?->metadata['lines'] ?? null,
+            'total_paid' => $transaction ? $transaction->amount + $transaction->fees_amount : null,
+        ];
+    }
+
+    /**
+     * Acompte à payer d’une proposition acceptée ; une fois payé, son échéance d’acompte.
+     *
+     * @param  Closure(Builder): Builder  $mine
+     * @return array{0: array<string, mixed>, 1: array{total: int, paid: int, rest: int}}
+     */
+    private function proposalDetail(string $id, Closure $mine): array
+    {
+        $proposal = Proposal::query()->whereKey($id)->whereHas('site', $mine)->with(['site', 'offer'])->firstOrFail();
+        $deposit = PaymentSchedule::query()
+            ->where('schedule_type', PaymentScheduleType::Acompte)
+            ->whereHas('mission.need', fn (Builder $query) => $query->where('offer_id', $proposal->offer_id))
+            ->with('mission.need')
+            ->orderBy('reference')
+            ->first();
+
+        if ($deposit) {
+            return $this->scheduleDetail($deposit);
+        }
+
+        if ($proposal->status !== ProposalStatus::Acceptee) {
+            throw (new ModelNotFoundException)->setModel(Proposal::class, [$id]);
+        }
+
+        return [$this->depositRow($proposal), ['total' => $proposal->total_amount, 'paid' => 0, 'rest' => $proposal->total_amount]];
+    }
+
+    /**
+     * @return array{0: array<string, mixed>, 1: array{total: int, paid: int, rest: int}}
+     */
+    private function scheduleDetail(PaymentSchedule $schedule): array
+    {
+        return [$this->scheduleGroup($schedule), $this->contractProgress($schedule)];
+    }
+
+    /**
+     * Versement d’un paiement flexible ; seul le prochain à régler est payable.
+     *
+     * @param  Closure(Builder): Builder  $mine
+     * @return array{0: array<string, mixed>, 1: array{total: int, paid: int, rest: int}}
+     */
+    private function installmentDetail(string $id, Closure $mine): array
+    {
+        $installment = PaymentInstallment::query()
+            ->whereKey($id)
+            ->whereHas('site', $mine)
+            ->with(['site', 'proposal', 'transaction.operator', 'transaction.receipts.mediaFile'])
+            ->firstOrFail();
+        $next = PaymentInstallment::query()->where('group_id', $installment->group_id)->where('status', PaymentInstallmentStatus::APayer)->min('sequence');
+        $offerId = PaymentSchedule::query()->whereKey($installment->schedule_ids)->with('mission.need')->first()?->mission->need->offer_id
+            ?? $installment->proposal?->offer_id;
+
+        return [$this->installmentRow($installment, $next === $installment->sequence), $this->reservationProgress($offerId)];
+    }
+
+    /**
+     * Montant total facturé, déjà réglé et restant des missions d’une réservation.
+     *
+     * @return array{total: int, paid: int, rest: int}
+     */
+    private function reservationProgress(?string $offerId): array
+    {
+        $missions = Mission::query()->whereHas('need', fn (Builder $query) => $query->where('offer_id', $offerId))->with('pricingSnapshot', 'paymentSchedules')->get();
         $total = (int) $missions->sum(fn (Mission $mission) => $mission->billedAmount());
         $paid = (int) $missions->sum(fn (Mission $mission) => $mission->paymentSchedules->sum('amount_paid'));
 

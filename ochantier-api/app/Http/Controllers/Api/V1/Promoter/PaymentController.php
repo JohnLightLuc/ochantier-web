@@ -97,6 +97,15 @@ class PaymentController extends Controller
     }
 
     /**
+     * « Détail paiement » unifié, par la clé d’une ligne de « Paiements » (proposal:…, schedule:… ou installment:…),
+     * avec le résumé du contrat : contract_amount, paid_amount, remaining_amount.
+     */
+    public function detail(Request $request, string $paymentKey): JsonResponse
+    {
+        return response()->json(['data' => $this->payments->detail($request->user(), $paymentKey)]);
+    }
+
+    /**
      * Moyens de paiement : opérateurs (avec leurs frais), numéros enregistrés, numéro du compte proposé par défaut.
      */
     public function options(Request $request): JsonResponse
