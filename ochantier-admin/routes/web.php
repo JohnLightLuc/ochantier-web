@@ -392,6 +392,7 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::get('/echeances/{schedule}', 'schedule')->whereUuid('schedule')->name('schedules.show');
         Route::post('/echeances/{schedule}/relance', 'remind')->whereUuid('schedule')->name('schedules.remind');
         Route::get('/{transaction}', 'show')->whereUuid('transaction')->name('show');
+        Route::post('/{transaction}/remboursement', 'refund')->whereUuid('transaction')->name('refund');
         Route::get('/{rest}', 'legacy')->where('rest', '.*')->name('legacy');
     });
 

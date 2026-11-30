@@ -43,11 +43,11 @@ export default function PaymentRefund({ refund: r, can }: { refund: Refund; can:
                         items={[
                             ['Statut', <StatusBadge label={r.status.label} tone={r.status.tone as never} />],
                             ['Montant', fcfa(r.amount)],
-                            ['Promoteur', r.promoter.full_name],
-                            ['Mission', <Link href={`/paiements/regularisations/${r.mission.id}`}>{`${r.site.label} · ${r.mission.reference}`}</Link>],
+                            [r.beneficiary.label, r.beneficiary.name],
+                            ['Mission', r.mission && r.site ? <Link href={`/paiements/regularisations/${r.mission.id}`}>{`${r.site.label} · ${r.mission.reference}`}</Link> : null],
                             ['Origine', r.origin.label],
                             ['Motif', r.reason],
-                            ['Paiement de référence', r.transaction ? <Link href={`/paiements/${r.transaction.id}`}>{r.transaction.reference}</Link> : null],
+                            ['Paiement de référence', r.transaction ? <Link href={`/paiements/${r.transaction.id}`}>{r.transaction.label ? `${r.transaction.reference} · ${r.transaction.label}` : r.transaction.reference}</Link> : null],
                             ['Numéro', r.number ? `${r.number}${r.operator ? ` · ${r.operator}` : ''}` : 'À choisir'],
                             ['Demandé par', r.requestedBy],
                             ['Validations', `${approvals} sur ${r.approvalsRequired}`],
@@ -81,7 +81,7 @@ export default function PaymentRefund({ refund: r, can }: { refund: Refund; can:
             {dialog === 'number' && (
                 <FormDialog
                     title="Saisir un numéro"
-                    body="Vérifiez ce numéro avec le promoteur. Les validations déjà données sont effacées, et vous ne pourrez pas valider ce remboursement."
+                    body={`Vérifiez ce numéro avec le ${r.beneficiary.type === 'contractor' ? 'professionnel' : 'promoteur'}. Les validations déjà données sont effacées, et vous ne pourrez pas valider ce remboursement.`}
                     icon="phone_iphone"
                     okLabel="Enregistrer"
                     url={`${base}/numero`}

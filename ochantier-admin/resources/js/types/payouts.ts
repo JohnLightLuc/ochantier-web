@@ -76,10 +76,13 @@ export type RefundRow = {
     amount: number;
     reason: string;
     refusalReason: string | null;
-    mission: { id: string; reference: string };
-    site: { id: string; label: string };
+    /** Absents pour le remboursement d’un paiement encaissé mais non appliqué. */
+    mission: { id: string; reference: string } | null;
+    site: { id: string; label: string } | null;
     promoter: { id: string; full_name: string };
-    transaction: { id: string; reference: string; amount: number } | null;
+    /** Promoteur, ou professionnel O’CHANTIER PRO pour un paiement non appliqué. */
+    beneficiary: { type: 'promoter' | 'contractor'; id: string; name: string; label: string };
+    transaction: { id: string; reference: string; amount: number; label?: string | null; purpose?: { value: string; label: string } } | null;
     number: string | null;
     operator: string | null;
     requestedBy: string | null;

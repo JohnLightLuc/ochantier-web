@@ -1,4 +1,5 @@
 import { RelationTable, stack } from '@/components/promoters/RelationTabs';
+import Button from '@/components/ui/Button';
 import StatCard from '@/components/ui/StatCard';
 import StatusBadge from '@/components/ui/StatusBadge';
 import { Block, KeyValues } from '@/components/workers/blocks';
@@ -13,7 +14,9 @@ type Transaction = {
     label: string | null;
     site: { id: string; label: string } | null;
     promoter: { name: string };
+    payer: { type: 'promoter' | 'contractor'; id: string | null; name: string | null; label: string };
     operator: string | null;
+    settlement: { label: string; reason: string | null; refund: { id: string; reference: string; status: { label: string } } | null; canRefund: boolean } | null;
     amount: number;
     fees: number;
     total: number;
@@ -29,11 +32,20 @@ type Transaction = {
     history: { label: string; at: string | null }[];
 };
 
-/** Fiche d’un encaissement : montant, opérateur, échéances réglées, reçus et historique. */
-export default function PaymentShow({ transaction: t }: { transaction: Transaction }) {
+/** Fiche d’un encaissement : montant, opérateur, échéances réglées, reçus et historique ; remboursement s’il n’a pas été appliqué. */
+export default function PaymentShow({ transaction: t, can }: { transaction: Transaction; can: { update: boolean } }) {
+    const refund = t.settlement?.refund;
+
     return (
         <>
             <Head title={t.reference} />
+
+            {t.settlement && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: -6 }}>
+                    {refund && <Button label={`Voir le remboursement ${refund.reference}`} icon="undo" variant="secondary" onClick={() => router.visit(`/paiements/remboursements/${refund.id}`)} />}
+                    {can.update && t.settlement.canRefund && <Button label={`Demander le remboursement de ${fcfa(t.total)}`} icon="undo" onClick={() => router.post(`/paiements/${t.id}/remboursement`, {}, { preserveScroll: true })} />}
+                </div>
+            )}
 
             <div data-component="StatGrid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(230px,1fr))', gap: 'var(--space-4)' }}>
                 <StatCard label="Montant" value={fcfa(t.amount)} icon="payments" tone="g" />
@@ -48,7 +60,7 @@ export default function PaymentShow({ transaction: t }: { transaction: Transacti
                             ['Statut', <StatusBadge label={t.status.label} tone={t.status.tone as never} />],
                             ['Nature', t.purpose],
                             ['Libellé', t.label],
-                            ['Promoteur', t.promoter.name],
+                            [t.payer.label, t.payer.name],
                             ['Chantier', t.site ? <Link href={`/chantiers/${t.site.id}`}>{t.site.label}</Link> : null],
                             ['Opérateur', t.operator],
                             ['Numéro', t.phone],
@@ -60,6 +72,18 @@ export default function PaymentShow({ transaction: t }: { transaction: Transacti
                         ]}
                     />
                 </Block>
+
+                {t.settlement && (
+                    <Block icon="undo" title={t.settlement.label}>
+                        <KeyValues
+                            items={[
+                                ['Raison', t.settlement.reason],
+                                ['À rembourser', fcfa(t.total)],
+                                ['Remboursement', refund ? <Link href={`/paiements/remboursements/${refund.id}`}>{`${refund.reference} · ${refund.status.label}`}</Link> : 'Pas encore demandé'],
+                            ]}
+                        />
+                    </Block>
+                )}
 
                 {t.lines.length > 0 && (
                     <Block icon="list_alt" title="Détail du montant">

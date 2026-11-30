@@ -76,6 +76,31 @@ class PaymentTest extends TestCase
         Http::assertSent(fn (ClientRequest $request) => str_contains($request->url(), 'payer=contractor') && str_contains($request->url(), 'purpose=effectifs'));
     }
 
+    public function test_a_payment_not_applied_is_listed_apart_and_its_refund_opens_the_refund_page(): void
+    {
+        $refund = '01a16ab6-0000-7000-8000-0000000000c3';
+        $row = [...$this->transaction(), 'settlement' => ['status' => 'non_applique', 'label' => 'Encaissé, non appliqué', 'reason' => 'Cette offre n’est plus en attente de paiement.', 'refund' => null, 'can_refund' => true]];
+        Http::fake([
+            self::API.'/payments/'.self::ID.'/refund' => Http::sequence()
+                ->push(['data' => ['id' => $refund], 'message' => 'Remboursement demandé : il doit être validé par une autre personne.'], 201)
+                ->push(['message' => 'Refus', 'errors' => ['refund' => ['Un remboursement est déjà demandé pour ce paiement.']]], 422),
+            self::API.'/payments*' => Http::response(['data' => [$row], 'meta' => ['current_page' => 1, 'last_page' => 1, 'per_page' => 20, 'total' => 1, 'counts' => ['collected' => 100000, 'month' => 100000, 'fees' => 1500, 'failed' => 0, 'unapplied' => 1, 'unapplied_amount' => 101500], 'operators' => []]]),
+        ]);
+
+        $this->get('/paiements?issue=non_applique')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('transactions.data.0.settlement.reason', 'Cette offre n’est plus en attente de paiement.')
+            ->where('transactions.data.0.settlement.canRefund', true)
+            ->where('kpis.unapplied', 1)
+            ->where('kpis.unappliedAmount', 101500)
+            ->where('filterOptions.issue', [['value' => 'non_applique', 'label' => 'Encaissé, non appliqué']]));
+        Http::assertSent(fn (ClientRequest $request) => str_contains($request->url(), 'settlement=non_applique'));
+
+        $this->post('/paiements/'.self::ID.'/remboursement')->assertRedirect('/paiements/remboursements/'.$refund)
+            ->assertInertiaFlash('toast', 'Remboursement demandé : il doit être validé par une autre personne.');
+        $this->post('/paiements/'.self::ID.'/remboursement')->assertRedirect()
+            ->assertInertiaFlash('toastError', 'Un remboursement est déjà demandé pour ce paiement.');
+    }
+
     public function test_the_collection_page_is_built_from_the_api(): void
     {
         Http::fake([self::API.'/payments/'.self::ID => Http::response(['data' => [...$this->transaction(), 'provider_reference' => 'SIM-1', 'phone' => '07 •• •• 34', 'lines' => [['label' => 'Acompte', 'amount' => 100000]], 'failure' => null, 'invoice' => null, 'allocations' => [['amount' => 100000, 'schedule' => ['id' => self::SCHEDULE, 'reference' => 'ECH-1', 'type' => ['value' => 'acompte', 'label' => 'Acompte']]]], 'receipts' => [['number' => 'REC-1', 'issued_at' => '2026-11-04T09:01:00+00:00', 'url' => null]], 'history' => [['from' => null, 'to' => ['value' => 'initiee', 'label' => 'Initiée'], 'at' => '2026-11-04T09:00:00+00:00']]]])]);

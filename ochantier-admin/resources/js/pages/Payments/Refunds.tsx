@@ -11,19 +11,19 @@ import { fcfa } from '@/lib/format';
 import type { RefundCan, RefundRow } from '@/types/payouts';
 import { Head, router } from '@inertiajs/react';
 
-type Filters = { q?: string; statut?: string; page?: string };
+type Filters = { q?: string; statut?: string; origine?: string; page?: string };
 
 type Props = {
     refunds: { data: RefundRow[]; currentPage: number; lastPage: number; total: number; from: number; to: number };
     filters: Filters;
-    filterOptions: { statut: Option[] };
+    filterOptions: { statut: Option[]; origine: Option[] };
     kpis: { executed: number; pending: number; failed: number };
     can: RefundCan;
 };
 
-const COLUMNS = ['Référence', 'Promoteur', 'Mission', 'Origine', 'Montant', 'Date', 'Statut'];
+const COLUMNS = ['Référence', 'Bénéficiaire', 'Objet', 'Origine', 'Montant', 'Date', 'Statut'];
 
-/** Remboursements aux promoteurs : à valider, envoyés ou refusés par l’opérateur. */
+/** Remboursements aux promoteurs et aux professionnels : à valider, envoyés ou refusés par l’opérateur. */
 export default function PaymentRefunds({ refunds, filters, filterOptions, kpis, can }: Props) {
     const apply = (changes: Filters) => {
         const next: Filters = { ...filters, page: undefined, ...changes };
@@ -48,8 +48,9 @@ export default function PaymentRefunds({ refunds, filters, filterOptions, kpis, 
 
             <section data-component="ListPanel" style={{ background: 'var(--c-surface)', border: '1px solid var(--c-line)', borderRadius: 'var(--radius-2xl)', padding: 'var(--space-5) var(--space-6)' }}>
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-2_5)', marginBottom: 'var(--space-3)' }}>
-                    <SearchInput value={filters.q ?? ''} placeholder="Rechercher par référence, chantier ou promoteur" onChange={(q) => apply({ q })} />
+                    <SearchInput value={filters.q ?? ''} placeholder="Rechercher par référence, paiement, chantier ou bénéficiaire" onChange={(q) => apply({ q })} />
                     <FilterSelect label="Statut" value={filters.statut ?? ''} options={filterOptions.statut} onChange={(statut) => apply({ statut })} />
+                    <FilterSelect label="Origine" value={filters.origine ?? ''} options={filterOptions.origine} onChange={(origine) => apply({ origine })} />
                 </div>
 
                 <TableFrame minWidth={900}>
@@ -69,10 +70,10 @@ export default function PaymentRefunds({ refunds, filters, filterOptions, kpis, 
                                     <TextCell>{r.reference}</TextCell>
                                 </td>
                                 <td style={tdStyle}>
-                                    <TextCell>{r.promoter.full_name}</TextCell>
+                                    <StackCell main={r.beneficiary.name || '—'} sub={r.beneficiary.label} />
                                 </td>
                                 <td style={tdStyle}>
-                                    <StackCell main={r.site.label} sub={r.mission.reference} strong />
+                                    {r.mission && r.site ? <StackCell main={r.site.label} sub={r.mission.reference} strong /> : <StackCell main={r.transaction?.label ?? 'Paiement non appliqué'} sub={r.transaction?.reference ?? '—'} strong />}
                                 </td>
                                 <td style={tdStyle}>
                                     <TextCell muted>{r.origin.label}</TextCell>
@@ -93,7 +94,7 @@ export default function PaymentRefunds({ refunds, filters, filterOptions, kpis, 
 
                 {refunds.data.length === 0 && (
                     <div style={{ paddingTop: 'var(--space-4)' }}>
-                        <StateBlock kind="nodata" icon="undo" title="Aucun remboursement" text="Un trop-perçu de fin de mission crée ici une demande à valider." />
+                        <StateBlock kind="nodata" icon="undo" title="Aucun remboursement" text="Un trop-perçu de fin de mission, ou un paiement encaissé mais non appliqué, crée ici une demande à valider." />
                     </div>
                 )}
 

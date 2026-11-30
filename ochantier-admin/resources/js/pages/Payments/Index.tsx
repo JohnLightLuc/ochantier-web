@@ -11,7 +11,7 @@ import { fcfa } from '@/lib/format';
 import PaymentNav from '@/components/payments/PaymentNav';
 import { Head, router } from '@inertiajs/react';
 
-type FilterKey = 'periode' | 'statut' | 'nature' | 'payeur' | 'operateur';
+type FilterKey = 'periode' | 'statut' | 'issue' | 'nature' | 'payeur' | 'operateur';
 
 type Filters = Partial<Record<FilterKey | 'q' | 'chantier' | 'tri' | 'sens' | 'page', string>>;
 
@@ -26,6 +26,8 @@ type Row = {
     /** Promoteur, ou professionnel O’CHANTIER PRO (recherche d’effectifs, abonnement). */
     payer: { type: 'promoter' | 'contractor'; id: string | null; name: string | null; label: string };
     operator: string | null;
+    /** Encaissé chez l’opérateur mais pas appliqué à ce qui était payé : à rembourser. */
+    settlement: { label: string; reason: string | null; refund: { id: string; reference: string; status: { label: string } } | null; canRefund: boolean } | null;
     amount: number;
     fees: number;
     total: number;
@@ -36,7 +38,7 @@ type Props = {
     transactions: { data: Row[]; currentPage: number; lastPage: number; total: number; from: number; to: number };
     filters: Filters;
     filterOptions: Record<FilterKey, Option[]>;
-    kpis: { collected: number; month: number; fees: number; failed: number };
+    kpis: { collected: number; month: number; fees: number; failed: number; unapplied: number; unappliedAmount: number };
     can: { update: boolean; export: boolean; payouts: boolean; commercials: boolean };
 };
 
@@ -54,6 +56,7 @@ const COLUMNS: [string, string | null][] = [
 const FILTERS: [FilterKey, string][] = [
     ['periode', 'Période'],
     ['statut', 'Statut'],
+    ['issue', 'Issue'],
     ['nature', 'Nature'],
     ['payeur', 'Payeur'],
     ['operateur', 'Opérateur'],
@@ -82,6 +85,7 @@ export default function PaymentsIndex({ transactions, filters, filterOptions, kp
                 <StatCard label="Encaissé ce mois-ci" value={fcfa(kpis.month)} icon="calendar_month" tone="b" />
                 <StatCard label="Frais des opérateurs" value={fcfa(kpis.fees)} icon="account_balance" tone="a" />
                 <StatCard label="Paiements échoués" value={String(kpis.failed)} icon="error" tone="r" />
+                {kpis.unapplied > 0 && <StatCard label={`Non appliqués à rembourser (${kpis.unapplied})`} value={fcfa(kpis.unappliedAmount)} icon="undo" tone="o" />}
             </div>
 
             <section data-component="ListPanel" style={{ background: 'var(--c-surface)', border: '1px solid var(--c-line)', borderRadius: 'var(--radius-2xl)', padding: 'var(--space-5) var(--space-5) var(--space-4)', minWidth: 0 }}>
@@ -140,7 +144,10 @@ export default function PaymentsIndex({ transactions, filters, filterOptions, kp
                                     <TextCell>{fcfa(t.fees)}</TextCell>
                                 </td>
                                 <td style={tdStyle}>
-                                    <StatusBadge label={t.status.label} tone={t.status.tone as never} />
+                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-1)' }}>
+                                        <StatusBadge label={t.status.label} tone={t.status.tone as never} />
+                                        {t.settlement && <StatusBadge label={t.settlement.refund ? `Remboursement ${t.settlement.refund.status.label.toLowerCase()}` : 'Non appliqué'} tone="o" />}
+                                    </div>
                                 </td>
                             </tr>
                         ))}

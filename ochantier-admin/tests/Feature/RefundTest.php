@@ -76,6 +76,25 @@ class RefundTest extends TestCase
         Http::assertSent(fn (ClientRequest $request) => $request->method() === 'POST' && str_ends_with($request->url(), '/regularisations/'.self::MISSION));
     }
 
+    public function test_a_refund_of_a_payment_not_applied_has_no_mission_and_names_the_professional(): void
+    {
+        $refund = [...$this->refund(), 'origin' => ['value' => 'non_applique', 'label' => 'Paiement non appliqué'], 'mission' => null, 'site' => null, 'promoter' => ['id' => 'c', 'full_name' => 'BATI-CI'], 'beneficiary' => ['type' => 'contractor', 'id' => 'c', 'name' => 'BATI-CI', 'label' => 'Professionnel'], 'transaction' => ['id' => 't', 'reference' => 'PAY-2026-000009', 'label' => 'Acompte · équipe', 'purpose' => ['value' => 'effectifs', 'label' => 'Recherche d’effectifs'], 'amount' => 100000, 'fees_amount' => 1500]];
+        Http::fake([
+            self::API.'/refunds/'.self::REFUND => Http::response(['data' => [...$refund, 'saved_numbers' => [], 'operators' => [], 'transactions' => []]]),
+            self::API.'/refunds*' => Http::response(['data' => [$refund], 'meta' => [...self::META, 'counts' => ['statuses' => ['echoue' => 0], 'executed_amount' => 0, 'pending_amount' => 35000]]]),
+        ]);
+
+        $this->get('/paiements/remboursements?origine=non_applique')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('refunds.data.0.mission', null)
+            ->where('refunds.data.0.beneficiary.label', 'Professionnel')
+            ->where('filterOptions.origine.3', ['value' => 'non_applique', 'label' => 'Paiement non appliqué']));
+        Http::assertSent(fn (ClientRequest $request) => str_contains($request->url(), 'origin=non_applique'));
+
+        $this->get('/paiements/remboursements/'.self::REFUND)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('refund.beneficiary.name', 'BATI-CI')
+            ->where('refund.transaction.reference', 'PAY-2026-000009'));
+    }
+
     public function test_a_business_refusal_becomes_a_message(): void
     {
         Http::fake([self::API.'/refunds/'.self::REFUND.'/approve' => Http::response(['message' => 'Refus', 'errors' => ['refund' => ['Une autre personne doit valider ce remboursement.']]], 422)]);

@@ -13,8 +13,9 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Paiements : encaissements des promoteurs et échéances des missions, lus dans l’API (api/v1/admin/payments). Le
- * paiement reste fait par le promoteur depuis son application ; le Back Office peut le relancer.
+ * Paiements : encaissements des promoteurs et des professionnels, et échéances des missions, lus dans l’API
+ * (api/v1/admin/payments). Le paiement reste fait par le payeur depuis son application ; le Back Office peut le relancer,
+ * et demander le remboursement d’un paiement encaissé mais non appliqué.
  *
  * Les paramètres d’URL des listes restent en français et sont traduits pour l’API.
  */
@@ -30,6 +31,8 @@ class PaymentController extends Controller
 
     private const PAYER_LABELS = ['promoter' => 'Promoteurs', 'contractor' => 'Professionnels'];
 
+    private const ISSUE_LABELS = ['non_applique' => 'Encaissé, non appliqué'];
+
     private const STATE_TONES = ['prevue' => 'n', 'exigible' => 'a', 'partiellement_payee' => 'o', 'en_retard' => 'r', 'payee' => 'g', 'contestee' => 'r', 'annulee' => 'n', 'remboursee' => 'p'];
 
     private const STATE_LABELS = ['prevue' => 'Prévue', 'exigible' => 'Exigible', 'partiellement_payee' => 'Partiellement payée', 'en_retard' => 'En retard', 'payee' => 'Payée', 'contestee' => 'Contestée', 'annulee' => 'Annulée', 'remboursee' => 'Remboursée'];
@@ -38,11 +41,11 @@ class PaymentController extends Controller
 
     private const PERIODS = ['aujourdhui' => 'Aujourd’hui', '7j' => '7 derniers jours', '30j' => '30 derniers jours'];
 
-    private const TRANSACTION_QUERY = ['q' => 'search', 'statut' => 'status', 'nature' => 'purpose', 'payeur' => 'payer', 'operateur' => 'operator_id', 'chantier' => 'site_id', 'page' => 'page'];
+    private const TRANSACTION_QUERY = ['q' => 'search', 'statut' => 'status', 'nature' => 'purpose', 'payeur' => 'payer', 'operateur' => 'operator_id', 'chantier' => 'site_id', 'issue' => 'settlement', 'page' => 'page'];
 
     private const TRANSACTION_SORTS = ['date' => 'date', 'montant' => 'amount', 'statut' => 'status'];
 
-    private const TRANSACTION_FILTERS = ['q', 'statut', 'nature', 'payeur', 'operateur', 'chantier', 'periode', 'tri', 'sens', 'page'];
+    private const TRANSACTION_FILTERS = ['q', 'statut', 'issue', 'nature', 'payeur', 'operateur', 'chantier', 'periode', 'tri', 'sens', 'page'];
 
     private const SCHEDULE_QUERY = ['q' => 'search', 'etat' => 'state', 'type' => 'type', 'chantier' => 'site_id', 'page' => 'page'];
 
@@ -65,11 +68,12 @@ class PaymentController extends Controller
             'filterOptions' => [
                 'periode' => array_map($option, array_keys(self::PERIODS), self::PERIODS),
                 'statut' => array_map($option, array_keys(self::STATUS_LABELS), self::STATUS_LABELS),
+                'issue' => array_map($option, array_keys(self::ISSUE_LABELS), self::ISSUE_LABELS),
                 'nature' => array_map($option, array_keys(self::PURPOSE_LABELS), self::PURPOSE_LABELS),
                 'payeur' => array_map($option, array_keys(self::PAYER_LABELS), self::PAYER_LABELS),
                 'operateur' => array_map(fn (array $o): array => $option($o['id'], $o['name']), $meta['operators']),
             ],
-            'kpis' => ['collected' => $meta['counts']['collected'], 'month' => $meta['counts']['month'], 'fees' => $meta['counts']['fees'], 'failed' => $meta['counts']['failed']],
+            'kpis' => ['collected' => $meta['counts']['collected'], 'month' => $meta['counts']['month'], 'fees' => $meta['counts']['fees'], 'failed' => $meta['counts']['failed'], 'unapplied' => $meta['counts']['unapplied'] ?? 0, 'unappliedAmount' => $meta['counts']['unapplied_amount'] ?? 0],
             'can' => $this->can($request),
         ]);
     }
@@ -95,8 +99,34 @@ class PaymentController extends Controller
                 'receipts' => array_map(fn (array $r): array => [...$r, 'issued_at' => $this->day($r['issued_at'])], $t['receipts']),
                 'history' => array_map(fn (array $h): array => ['label' => $h['to']['label'], 'at' => $this->moment($h['at'])], $t['history']),
             ],
+            'can' => $this->can($request),
             'header' => $this->header('Fiche de l’encaissement', '', [['Paiements', '/paiements'], [$t['reference']]]),
         ]);
+    }
+
+    /**
+     * Demande le remboursement d’un paiement encaissé mais non appliqué, puis ouvre sa fiche pour choisir le numéro et
+     * le faire valider par une autre personne.
+     */
+    public function refund(string $transaction): RedirectResponse
+    {
+        try {
+            $response = $this->api->post("payments/{$transaction}/refund");
+        } catch (ValidationException $e) {
+            $refusal = array_intersect_key($e->errors(), array_flip(['refund', 'api']));
+
+            if ($refusal === []) {
+                throw $e;
+            }
+
+            Inertia::flash('toastError', collect($refusal)->flatten()->first());
+
+            return back();
+        }
+
+        Inertia::flash('toast', $response->json('message'));
+
+        return to_route('refunds.show', $response->json('data.id'));
     }
 
     public function schedules(Request $request): Response
@@ -193,6 +223,12 @@ class PaymentController extends Controller
             'site' => $t['site'],
             'promoter' => $t['promoter'],
             'payer' => $t['payer'] ?? ['type' => 'promoter', 'id' => null, 'name' => $t['promoter']['name'] ?? null, 'label' => 'Promoteur'],
+            'settlement' => isset($t['settlement']) ? [
+                'label' => $t['settlement']['label'],
+                'reason' => $t['settlement']['reason'] ?? null,
+                'refund' => $t['settlement']['refund'] ?? null,
+                'canRefund' => $t['settlement']['can_refund'] ?? false,
+            ] : null,
             'operator' => $t['operator'],
             'amount' => $t['amount'],
             'fees' => $t['fees_amount'],

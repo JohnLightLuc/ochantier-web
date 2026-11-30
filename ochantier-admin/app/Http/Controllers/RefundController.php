@@ -13,14 +13,17 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Fin de mission : régularisations et remboursements aux promoteurs, lus dans l’API (api/v1/admin/regularisations et
- * refunds). Une personne lance le calcul ou demande un remboursement ; l’envoi demande la validation d’une autre.
+ * Fin de mission et paiements non appliqués : régularisations et remboursements aux promoteurs et aux professionnels,
+ * lus dans l’API (api/v1/admin/regularisations et refunds). Une personne lance le calcul ou demande un remboursement ;
+ * l’envoi demande la validation d’une autre.
  */
 class RefundController extends Controller
 {
     private const PER_PAGE = 20;
 
     private const REFUND_LABELS = ['demande' => 'Demandé', 'approuve' => 'Approuvé', 'execute' => 'Exécuté', 'echoue' => 'Échoué', 'refuse' => 'Refusé'];
+
+    private const ORIGIN_LABELS = ['regularisation' => 'Fin de mission', 'manuel' => 'Manuel', 'litige' => 'Litige', 'non_applique' => 'Paiement non appliqué'];
 
     private const REFUND_TONES = ['demande' => 'a', 'approuve' => 'b', 'execute' => 'g', 'echoue' => 'r', 'refuse' => 'n'];
 
@@ -34,7 +37,7 @@ class RefundController extends Controller
 
     private const REGULARISATION_QUERY = ['q' => 'search', 'etat' => 'state', 'page' => 'page'];
 
-    private const REFUND_QUERY = ['q' => 'search', 'statut' => 'status', 'page' => 'page'];
+    private const REFUND_QUERY = ['q' => 'search', 'statut' => 'status', 'origine' => 'origin', 'page' => 'page'];
 
     public function __construct(private AdminApi $api) {}
 
@@ -84,7 +87,7 @@ class RefundController extends Controller
         return Inertia::render('Payments/Refunds', [
             'refunds' => $this->page($response->json('data'), $meta, $this->refund(...)),
             'filters' => $filters,
-            'filterOptions' => ['statut' => $this->options(self::REFUND_LABELS)],
+            'filterOptions' => ['statut' => $this->options(self::REFUND_LABELS), 'origine' => $this->options(self::ORIGIN_LABELS)],
             'kpis' => ['executed' => $meta['counts']['executed_amount'], 'pending' => $meta['counts']['pending_amount'], 'failed' => $meta['counts']['statuses']['echoue']],
             'can' => $this->can($request),
             'header' => $this->header('Remboursements', '', [['Paiements', '/paiements'], ['Remboursements']]),
@@ -208,7 +211,7 @@ class RefundController extends Controller
             'refusalReason' => $r['refusal_reason'],
             'mission' => $r['mission'],
             'site' => $r['site'],
-            'promoter' => $r['promoter'],
+            'beneficiary' => $r['beneficiary'] ?? ['type' => 'promoter', 'id' => $r['promoter']['id'], 'name' => $r['promoter']['full_name'], 'label' => 'Promoteur'],
             'transaction' => $r['transaction'],
             'number' => $r['number'],
             'operator' => $r['operator'],
