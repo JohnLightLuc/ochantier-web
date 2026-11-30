@@ -19,6 +19,7 @@ class TransactionIndexRequest extends FormRequest
         return [
             'search' => ['nullable', 'string', 'max:80'],
             'status' => ['nullable', Rule::in(PaymentDirectory::TRANSACTION_STATUSES)],
+            'settlement' => ['nullable', Rule::in(PaymentDirectory::SETTLEMENTS)],
             'purpose' => ['nullable', Rule::in(PaymentDirectory::PURPOSES)],
             'payer' => ['nullable', Rule::in(array_keys(PaymentDirectory::PAYERS))],
             'operator_id' => ['nullable', 'uuid'],

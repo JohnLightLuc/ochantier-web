@@ -68,6 +68,33 @@ class PaymentAdminTest extends PromoterTestCase
             ->assertJsonPath('data.allocations', []);
     }
 
+    public function test_a_collection_received_but_not_applied_is_listed_apart_for_refund(): void
+    {
+        $this->confirmSite();
+        $transaction = PaymentTransaction::query()->sole();
+
+        $this->asAdmin()->getJson('/api/v1/admin/payments?settlement=non_applique')->assertOk()
+            ->assertJsonPath('meta.total', 0)
+            ->assertJsonPath('meta.counts.unapplied', 0)
+            ->assertJsonPath('meta.counts.unapplied_amount', 0);
+        $this->getJson('/api/v1/admin/payments')->assertJsonPath('data.0.settlement', null);
+
+        $transaction->forceFill(['metadata' => [...$transaction->metadata, 'settlement' => ['status' => 'non_applique', 'reason' => 'Ce poste n’est plus disponible.']]])->save();
+
+        $this->getJson('/api/v1/admin/payments?settlement=non_applique')->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('meta.counts.unapplied', 1)
+            ->assertJsonPath('meta.counts.unapplied_amount', $transaction->amount + $transaction->fees_amount)
+            ->assertJsonPath('meta.counts.statuses.reussie', 1)
+            ->assertJsonPath('data.0.reference', $transaction->reference)
+            ->assertJsonPath('data.0.status.value', 'reussie')
+            ->assertJsonPath('data.0.settlement.status', 'non_applique')
+            ->assertJsonPath('data.0.settlement.label', 'Encaissé, non appliqué')
+            ->assertJsonPath('data.0.settlement.reason', 'Ce poste n’est plus disponible.');
+        $this->getJson("/api/v1/admin/payments/{$transaction->id}")->assertOk()->assertJsonPath('data.settlement.status', 'non_applique');
+        $this->getJson('/api/v1/admin/payments?settlement=non_applique&payer=contractor')->assertJsonPath('meta.total', 0);
+    }
+
     public function test_the_collection_page_shows_settled_schedules_receipt_and_history(): void
     {
         $this->confirmSite();
@@ -199,6 +226,7 @@ class PaymentAdminTest extends PromoterTestCase
     {
         $this->seed(AdminAccessSeeder::class);
         $this->asAdmin()->getJson('/api/v1/admin/payments?status=inconnu')->assertUnprocessable();
+        $this->getJson('/api/v1/admin/payments?settlement=applique')->assertUnprocessable();
         $this->getJson('/api/v1/admin/payments/schedules?state=inconnu')->assertUnprocessable();
     }
 }

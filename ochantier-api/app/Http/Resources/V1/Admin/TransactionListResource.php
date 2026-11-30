@@ -23,6 +23,9 @@ class TransactionListResource extends Resource
             'reference' => $this->reference,
             'status' => $this->status($this->status),
             'purpose' => $this->status($this->purpose),
+            'settlement' => isset($this->metadata['settlement'])
+                ? ['status' => $this->metadata['settlement']['status'], 'label' => 'Encaissé, non appliqué', 'reason' => $this->metadata['settlement']['reason'] ?? null]
+                : null,
             'label' => $this->metadata['label'] ?? null,
             'site' => $this->site_key ? ['id' => $this->site_key, 'reference' => $this->site_reference, 'label' => $this->site_label] : null,
             'promoter' => ['name' => trim((string) $this->promoter_name)],

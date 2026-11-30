@@ -30,6 +30,16 @@ class PaymentDirectory
      */
     public const PAYERS = ['promoter' => 'promoter_profile', 'contractor' => 'contractor'];
 
+    /**
+     * Issues d’un encaissement filtrables : réussi chez l’opérateur mais pas appliqué à ce qui était payé, à rembourser.
+     */
+    public const SETTLEMENTS = ['non_applique'];
+
+    /**
+     * Condition SQL d’un encaissement non appliqué (marqué à l’encaissement par PromoterPayments et ContractorPayments).
+     */
+    private const UNAPPLIED = "metadata->'settlement'->>'status' = 'non_applique'";
+
     public const TRANSACTION_SORTS = ['date' => 'payment_transactions.initiated_at', 'amount' => 'payment_transactions.amount', 'status' => 'payment_transactions.status'];
 
     public const SCHEDULE_STATES = ['prevue', 'exigible', 'partiellement_payee', 'en_retard', 'payee', 'contestee', 'annulee', 'remboursee'];
@@ -58,13 +68,14 @@ class PaymentDirectory
     }
 
     /**
-     * @return array{total: int, statuses: array<string, int>, collected: int, fees: int, month: int, failed: int}
+     * @return array{total: int, statuses: array<string, int>, collected: int, fees: int, month: int, failed: int, unapplied: int, unapplied_amount: int}
      */
     public function transactionCounts(): array
     {
         $rows = PaymentTransaction::query()->toBase()->where('direction', PaymentTransactionDirection::Encaissement->value);
         $statuses = (clone $rows)->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
         $success = (clone $rows)->where('status', PaymentTransactionStatus::Reussie->value);
+        $unapplied = (clone $success)->whereRaw(self::UNAPPLIED);
 
         return [
             'total' => (int) $statuses->sum(),
@@ -73,6 +84,8 @@ class PaymentDirectory
             'fees' => (int) (clone $success)->sum('fees_amount'),
             'month' => (int) (clone $success)->where('completed_at', '>=', now()->startOfMonth())->sum('amount'),
             'failed' => (int) $statuses->get(PaymentTransactionStatus::Echouee->value, 0),
+            'unapplied' => (int) (clone $unapplied)->count(),
+            'unapplied_amount' => (int) (clone $unapplied)->sum(DB::raw('amount + fees_amount')),
         ];
     }
 
@@ -137,6 +150,7 @@ class PaymentDirectory
             ->leftJoin('contractors', fn ($join) => $join->on('contractors.id', '=', 'payment_transactions.payer_id')->where('payment_transactions.payer_type', 'contractor'))
             ->when($filters['payer'] ?? null, fn (Builder $query, string $payer) => $query->where('payment_transactions.payer_type', self::PAYERS[$payer]))
             ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('payment_transactions.status', $status))
+            ->when(($filters['settlement'] ?? null) === 'non_applique', fn (Builder $query) => $query->where('payment_transactions.status', PaymentTransactionStatus::Reussie->value)->whereRaw('payment_transactions.'.self::UNAPPLIED))
             ->when($filters['purpose'] ?? null, fn (Builder $query, string $purpose) => $query->where('payment_transactions.purpose', $purpose))
             ->when($filters['operator_id'] ?? null, fn (Builder $query, string $operator) => $query->where('payment_transactions.operator_id', $operator))
             ->when($filters['site_id'] ?? null, fn (Builder $query, string $site) => $query->where('sites.id', $site))
