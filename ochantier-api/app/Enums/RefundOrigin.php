@@ -10,6 +10,7 @@ enum RefundOrigin: string
     case Regularisation = 'regularisation';
     case Manuel = 'manuel';
     case Litige = 'litige';
+    case NonApplique = 'non_applique';
 
     public function label(): string
     {
@@ -17,6 +18,7 @@ enum RefundOrigin: string
             self::Regularisation => 'Fin de mission',
             self::Manuel => 'Manuel',
             self::Litige => 'Litige',
+            self::NonApplique => 'Paiement non appliqué',
         };
     }
 }

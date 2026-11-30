@@ -2,23 +2,27 @@
 
 namespace App\Http\Controllers\Api\V1\Admin\Payment;
 
+use App\Enums\RefundOrigin;
 use App\Enums\RefundStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\V1\Admin\Payout\PaymentMethodRequest;
 use App\Http\Requests\V1\Admin\Promoter\PromoterReasonRequest;
 use App\Http\Resources\V1\Admin\RefundResource;
+use App\Models\Contractor;
+use App\Models\PromoterProfile;
 use App\Models\Refund;
 use App\Support\Admin\AdminAudit;
 use App\Support\Admin\Refunds;
 use App\Support\ApiResponse;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Remboursements aux promoteurs : liste, export, fiche, numéro, validation, renvoi et refus.
+ * Remboursements aux payeurs (promoteurs et entrepreneurs) : liste, export, fiche, numéro, validation, renvoi et refus.
  */
 class RefundController extends Controller
 {
@@ -52,10 +56,10 @@ class RefundController extends Controller
         return response()->streamDownload(function () use ($rows): void {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['Référence', 'Promoteur', 'Chantier', 'Mission', 'Origine', 'Montant', 'Exécuté le', 'Statut'], ';');
+            fputcsv($out, ['Référence', 'Bénéficiaire', 'Type', 'Chantier', 'Mission', 'Paiement', 'Origine', 'Montant', 'Exécuté le', 'Statut'], ';');
 
             foreach ($rows as $row) {
-                fputcsv($out, [$row['reference'], $row['promoter']['full_name'], $row['site']['label'], $row['mission']['reference'], $row['origin']['label'], $row['amount'], $row['executed_at'], $row['status']['label']], ';');
+                fputcsv($out, [$row['reference'], $row['beneficiary']['name'], $row['beneficiary']['label'], $row['site']['label'] ?? '', $row['mission']['reference'] ?? '', $row['transaction']['reference'] ?? '', $row['origin']['label'], $row['amount'], $row['executed_at'], $row['status']['label']], ';');
             }
 
             fclose($out);
@@ -115,6 +119,7 @@ class RefundController extends Controller
         return $request->validate([
             'search' => ['nullable', 'string', 'max:80'],
             'status' => ['nullable', Rule::enum(RefundStatus::class)],
+            'origin' => ['nullable', Rule::enum(RefundOrigin::class)],
             'mission_id' => ['nullable', 'uuid'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
@@ -129,23 +134,41 @@ class RefundController extends Controller
         $search = isset($filters['search']) ? '%'.addcslashes(trim($filters['search']), '%_\\').'%' : null;
 
         return Refund::query()
-            ->with(['mission.site.promoterProfile.user', 'originalTransaction', 'paymentMethod.operator', 'requestedByAdmin', 'approvedByAdmin', 'secondApproverAdmin'])
+            ->with(self::relations())
             ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))
+            ->when($filters['origin'] ?? null, fn (Builder $query, string $origin) => $query->where('origin', $origin))
             ->when($filters['mission_id'] ?? null, fn (Builder $query, string $id) => $query->where('mission_id', $id))
             ->when($search, fn (Builder $query) => $query->where(fn (Builder $query) => $query
                 ->where('reference', 'ilike', $search)
                 ->orWhereHas('mission', fn (Builder $query) => $query->where('reference', 'ilike', $search)
                     ->orWhereHas('site', fn (Builder $query) => $query->where('label', 'ilike', $search)
-                        ->orWhereHas('promoterProfile.user', fn (Builder $query) => $query->whereRaw("concat_ws(' ', first_name, last_name) ilike ?", [$search]))))))
+                        ->orWhereHas('promoterProfile.user', fn (Builder $query) => $query->whereRaw("concat_ws(' ', first_name, last_name) ilike ?", [$search]))))
+                ->orWhereHas('originalTransaction', fn (Builder $query) => $query->where('reference', 'ilike', $search))
+                ->orWhereHasMorph('beneficiary', [Contractor::class], fn (Builder $query) => $query->where('name', 'ilike', $search))
+                ->orWhereHasMorph('beneficiary', [PromoterProfile::class], fn (Builder $query) => $query->whereHas('user', fn (Builder $query) => $query->whereRaw("concat_ws(' ', first_name, last_name) ilike ?", [$search])))))
             ->latest()
             ->orderBy('id');
     }
 
-    private function find(string $id): Refund
+    /**
+     * Fiche d’un remboursement, avec ses envois.
+     */
+    public static function find(string $id): Refund
     {
-        return Refund::query()
-            ->with(['mission.site.promoterProfile.user', 'originalTransaction', 'paymentMethod.operator', 'requestedByAdmin', 'approvedByAdmin', 'secondApproverAdmin', 'paymentTransactions.operator'])
-            ->findOrFail($id);
+        return Refund::query()->with([...self::relations(), 'paymentTransactions.operator'])->findOrFail($id);
+    }
+
+    /**
+     * Relations lues par RefundResource.
+     *
+     * @return array<int|string, mixed>
+     */
+    private static function relations(): array
+    {
+        return [
+            'mission.site.promoterProfile.user', 'originalTransaction', 'paymentMethod.operator', 'requestedByAdmin', 'approvedByAdmin', 'secondApproverAdmin',
+            'beneficiary' => fn (MorphTo $morph) => $morph->morphWith([PromoterProfile::class => ['user']]),
+        ];
     }
 
     private function fiche(Request $request, string $id, ?string $message = null, int $status = 200): JsonResponse

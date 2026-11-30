@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Admin\Payment;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\V1\Admin\Payment\ScheduleIndexRequest;
 use App\Http\Requests\V1\Admin\Payment\TransactionIndexRequest;
+use App\Http\Resources\V1\Admin\RefundResource;
 use App\Http\Resources\V1\Admin\ScheduleDetailResource;
 use App\Http\Resources\V1\Admin\ScheduleListResource;
 use App\Http\Resources\V1\Admin\TransactionDetailResource;
@@ -13,6 +14,7 @@ use App\Models\PaymentSchedule;
 use App\Models\PaymentTransaction;
 use App\Support\Admin\AdminAudit;
 use App\Support\Admin\PaymentDirectory;
+use App\Support\Admin\Refunds;
 use App\Support\ApiResponse;
 use App\Support\Promoter\PromoterNotifier;
 use Illuminate\Http\JsonResponse;
@@ -21,12 +23,12 @@ use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Encaissements et échéances du Back Office : listes, exports, fiches et relance du promoteur. Le paiement reste fait
- * par le promoteur depuis son application.
+ * Encaissements et échéances du Back Office : listes, exports, fiches, relance du promoteur et remboursement d’un
+ * paiement encaissé mais non appliqué. Le paiement reste fait par le payeur depuis son application.
  */
 class PaymentController extends Controller
 {
-    public function __construct(private PaymentDirectory $directory, private PromoterNotifier $notifier) {}
+    public function __construct(private PaymentDirectory $directory, private PromoterNotifier $notifier, private Refunds $refunds) {}
 
     public function index(TransactionIndexRequest $request): JsonResponse
     {
@@ -102,6 +104,17 @@ class PaymentController extends Controller
         }, 'echeances-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
+    /**
+     * Demande le remboursement d’un paiement encaissé mais non appliqué ; il suit ensuite le circuit des remboursements
+     * (numéro, validation par une autre personne, envoi).
+     */
+    public function refund(Request $request, string $transactionId): JsonResponse
+    {
+        $refund = $this->refunds->fromUnapplied($this->transaction($transactionId), $request->user(), $request);
+
+        return ApiResponse::success(RefundResource::make(RefundController::find($refund->id))->resolve($request), 'Remboursement demandé : il doit être validé par une autre personne.', 201);
+    }
+
     public function schedule(Request $request, string $scheduleId): JsonResponse
     {
         return ApiResponse::success(ScheduleDetailResource::make(self::findSchedule($scheduleId))->resolve($request));
@@ -143,6 +156,6 @@ class PaymentController extends Controller
     {
         abort_unless(str($id)->isUuid(), 404);
 
-        return $this->directory->transactions([])->where('payment_transactions.id', $id)->with(['allocations.paymentSchedule', 'receipts.mediaFile', 'statusHistories', 'subscriptionInvoice'])->firstOrFail();
+        return $this->directory->transactions([])->where('payment_transactions.id', $id)->with(['allocations.paymentSchedule', 'receipts.mediaFile', 'statusHistories', 'subscriptionInvoice', 'unappliedRefund'])->firstOrFail();
     }
 }

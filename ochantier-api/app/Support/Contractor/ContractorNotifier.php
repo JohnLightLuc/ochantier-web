@@ -11,6 +11,7 @@ use App\Models\Offer;
 use App\Models\PaymentSchedule;
 use App\Models\QuoteBid;
 use App\Models\QuoteRequest;
+use App\Models\Refund;
 use App\Models\Site;
 use App\Models\User;
 use App\Support\Notifications\NotificationInbox;
@@ -62,6 +63,7 @@ class ContractorNotifier
         'subscription.expired' => ['tab' => 'compte', 'alert' => 'abonnement', 'priority' => Priority::Haute, 'sms' => true, 'cta' => 'Renouveler'],
         'team.joined' => ['tab' => 'compte', 'alert' => null, 'priority' => Priority::Basse, 'sms' => false, 'cta' => 'Voir mon équipe'],
         'payment.received' => ['tab' => 'paiements', 'alert' => 'paiements', 'priority' => Priority::Normale, 'sms' => true, 'cta' => 'Voir les paiements'],
+        'payment.refunded' => ['tab' => 'paiements', 'alert' => 'paiements', 'priority' => Priority::Haute, 'sms' => true, 'cta' => 'Voir les paiements'],
         'payout.paid' => ['tab' => 'paiements', 'alert' => 'paiements', 'priority' => Priority::Haute, 'sms' => true, 'cta' => 'Voir les paiements'],
     ];
 
@@ -98,6 +100,7 @@ class ContractorNotifier
         'offer.not_retained' => 'offres_refusees',
         'payment.received' => 'paiements',
         'payout.paid' => 'paiements',
+        'payment.refunded' => 'paiements',
         'staffing.paid' => 'paiements',
         'visit.reschedule_accepted' => 'rendez_vous',
         'visit.reschedule_refused' => 'rendez_vous',
@@ -207,6 +210,16 @@ class ContractorNotifier
                 $mission->site->label.' : échéance de '.number_format($net, 0, ',', "\u{00A0}")."\u{00A0}FCFA (part nette) payée par le promoteur.",
                 ['type' => 'site_payments', 'id' => $mission->site_id], $mission);
         }
+    }
+
+    /**
+     * Remboursement d’un paiement encaissé mais non appliqué, envoyé sur le numéro de l’entrepreneur.
+     */
+    public function refundExecuted(Refund $refund, Contractor $contractor): void
+    {
+        $this->notify($contractor, 'payment.refunded', 'Remboursement envoyé · '.number_format($refund->amount, 0, ',', "\u{00A0}")."\u{00A0}FCFA",
+            'Le remboursement '.$refund->reference.' a été envoyé sur votre numéro.',
+            ['type' => 'payments', 'id' => null], $refund, 'payment.refunded:'.$refund->id);
     }
 
     /**

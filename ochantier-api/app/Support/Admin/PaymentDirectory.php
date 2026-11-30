@@ -62,7 +62,7 @@ class PaymentDirectory
             ->selectRaw('sites.id as site_key, sites.reference as site_reference, sites.label as site_label')
             ->selectRaw($this->promoterName().' as promoter_name')
             ->selectRaw('contractors.id as contractor_key, contractors.name as contractor_name')
-            ->with('operator')
+            ->with(['operator', 'unappliedRefund'])
             ->orderByRaw(self::TRANSACTION_SORTS[$sort].' '.$direction.' nulls last')
             ->orderBy('payment_transactions.id');
     }

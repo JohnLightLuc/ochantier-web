@@ -136,11 +136,14 @@ class PromoterNotifier
             $site, ['type' => 'payments', 'id' => null], $schedule, 'payment.regularisation:'.$schedule->id);
     }
 
-    public function refundExecuted(Refund $refund, PromoterProfile $profile, Site $site): void
+    /**
+     * Sans chantier (paiement encaissé mais non appliqué), la notification mène aux paiements.
+     */
+    public function refundExecuted(Refund $refund, PromoterProfile $profile, ?Site $site): void
     {
         $this->notify($profile, 'payment.refunded', 'Remboursement envoyé · '.$this->payments->money($refund->amount),
             'Le remboursement '.$refund->reference.' a été envoyé sur votre numéro.',
-            $site, ['type' => 'site', 'id' => $site->id], $refund, 'payment.refunded:'.$refund->id);
+            $site, $site ? ['type' => 'site', 'id' => $site->id] : ['type' => 'payments', 'id' => null], $refund, 'payment.refunded:'.$refund->id);
     }
 
     public function siteConfirmed(Site $site): void

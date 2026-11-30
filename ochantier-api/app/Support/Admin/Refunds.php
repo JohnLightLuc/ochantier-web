@@ -14,6 +14,7 @@ use App\Enums\PaymentTransactionStatus;
 use App\Enums\RefundOrigin;
 use App\Enums\RefundStatus;
 use App\Models\Admin;
+use App\Models\Contractor;
 use App\Models\Dispute;
 use App\Models\Mission;
 use App\Models\PaymentMethod;
@@ -22,6 +23,7 @@ use App\Models\PaymentTransaction;
 use App\Models\PromoterProfile;
 use App\Models\Refund;
 use App\Models\Setting;
+use App\Support\Contractor\ContractorNotifier;
 use App\Support\PhoneNumber;
 use App\Support\Promoter\PromoterNotifier;
 use Illuminate\Http\Request;
@@ -30,7 +32,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Remboursements au promoteur. Une personne demande ; une autre valide, ce qui envoie l’argent ; une troisième est
+ * Remboursements au payeur : au promoteur pour une mission, au promoteur ou à l’entrepreneur pour un paiement encaissé
+ * mais non appliqué. Une personne demande ; une autre valide, ce qui envoie l’argent ; une troisième est
  * exigée à partir du seuil de double validation. Le numéro fait partie de ce qui est validé : le changer efface les
  * validations déjà données.
  */
@@ -43,14 +46,14 @@ class Refunds
 
     private const DEFAULT_THRESHOLD = 1000000;
 
-    public function __construct(private Disbursements $disbursements, private PromoterNotifier $notifier) {}
+    public function __construct(private Disbursements $disbursements, private PromoterNotifier $notifier, private ContractorNotifier $contractorNotifier) {}
 
     /**
      * Trop-perçu d’une régularisation, sur le numéro enregistré par défaut s’il en a un.
      */
     public function fromRegularisation(Mission $mission, int $amount, Admin $admin, Request $request): Refund
     {
-        return $this->create($mission, $amount, 'Trop-perçu constaté à la fin de la mission.', RefundOrigin::Regularisation, $admin, $request);
+        return $this->create($mission, $this->originalTransaction($mission, $amount), $amount, 'Trop-perçu constaté à la fin de la mission.', RefundOrigin::Regularisation, $admin, $request);
     }
 
     /**
@@ -70,7 +73,7 @@ class Refunds
                 throw ValidationException::withMessages(['refund' => 'Ce montant dépasse ce qui peut encore être remboursé.']);
             }
 
-            return $this->create($mission, $amount, $reason, RefundOrigin::Manuel, $admin, $request);
+            return $this->create($mission, $this->originalTransaction($mission, $amount), $amount, $reason, RefundOrigin::Manuel, $admin, $request);
         });
     }
 
@@ -85,7 +88,32 @@ class Refunds
             throw ValidationException::withMessages(['refund_amount' => 'Ce montant dépasse ce qui peut encore être remboursé ('.$this->refundable($mission).' FCFA).']);
         }
 
-        return tap($this->create($mission, $amount, 'Décision du litige '.$dispute->reference.'.', RefundOrigin::Litige, $admin, $request), fn (Refund $refund) => $refund->update(['dispute_id' => $dispute->getKey()]));
+        return tap($this->create($mission, $this->originalTransaction($mission, $amount), $amount, 'Décision du litige '.$dispute->reference.'.', RefundOrigin::Litige, $admin, $request), fn (Refund $refund) => $refund->update(['dispute_id' => $dispute->getKey()]));
+    }
+
+    /**
+     * Paiement encaissé mais non appliqué : le payeur récupère tout ce qui a été débité, frais compris. Un seul
+     * remboursement en cours ou réglé par paiement ; un remboursement refusé peut être redemandé.
+     */
+    public function fromUnapplied(PaymentTransaction $transaction, Admin $admin, Request $request): Refund
+    {
+        return DB::transaction(function () use ($transaction, $admin, $request): Refund {
+            $transaction = PaymentTransaction::query()->whereKey($transaction->getKey())->lockForUpdate()->firstOrFail();
+
+            if ($transaction->direction !== PaymentTransactionDirection::Encaissement
+                || $transaction->status !== PaymentTransactionStatus::Reussie
+                || ($transaction->metadata['settlement']['status'] ?? null) !== 'non_applique') {
+                throw ValidationException::withMessages(['refund' => 'Seul un paiement encaissé mais non appliqué peut être remboursé ici.']);
+            }
+
+            if ($transaction->unappliedRefund()->exists()) {
+                throw ValidationException::withMessages(['refund' => 'Un remboursement est déjà demandé pour ce paiement.']);
+            }
+
+            $reason = 'Paiement '.$transaction->reference.' encaissé mais non appliqué'.(($why = $transaction->metadata['settlement']['reason'] ?? null) ? ' : '.$why : '.');
+
+            return $this->create(null, $transaction, $transaction->amount + $transaction->fees_amount, $reason, RefundOrigin::NonApplique, $admin, $request);
+        });
     }
 
     /**
@@ -117,7 +145,7 @@ class Refunds
     }
 
     /**
-     * Numéros enregistrés par le promoteur sur lesquels un opérateur peut envoyer.
+     * Numéros enregistrés par le bénéficiaire sur lesquels un opérateur peut envoyer.
      *
      * @return Collection<int, PaymentMethod>
      */
@@ -136,13 +164,13 @@ class Refunds
 
     public function chooseNumber(Refund $refund, string $methodId, Admin $admin, Request $request): void
     {
-        $method = $this->savedNumbers($refund)->firstWhere('id', $methodId) ?? throw ValidationException::withMessages(['refund' => 'Ce numéro n’appartient pas au promoteur.']);
+        $method = $this->savedNumbers($refund)->firstWhere('id', $methodId) ?? throw ValidationException::withMessages(['refund' => 'Ce numéro n’appartient pas au bénéficiaire.']);
 
         $this->assign($refund, $method, $admin, $request);
     }
 
     /**
-     * Numéro saisi par l’équipe. Il n’apparaît pas parmi les numéros du promoteur dans l’application.
+     * Numéro saisi par l’équipe. Il n’apparaît pas parmi les numéros du bénéficiaire dans son application.
      */
     public function enterNumber(Refund $refund, PaymentOperator $operator, PhoneNumber $phone, Admin $admin, Request $request): void
     {
@@ -222,9 +250,8 @@ class Refunds
         }
     }
 
-    private function create(Mission $mission, int $amount, string $reason, RefundOrigin $origin, Admin $admin, Request $request): Refund
+    private function create(?Mission $mission, PaymentTransaction $transaction, int $amount, string $reason, RefundOrigin $origin, Admin $admin, Request $request): Refund
     {
-        $transaction = $this->originalTransaction($mission, $amount);
         $default = PaymentMethod::query()
             ->where('owner_type', $transaction->payer_type)
             ->where('owner_id', $transaction->payer_id)
@@ -233,7 +260,8 @@ class Refunds
             ->whereHas('operator', fn ($query) => $query->where('is_active', true)->where('supports_payout', true))
             ->first();
 
-        $refund = $mission->refunds()->create([
+        $refund = Refund::query()->create([
+            'mission_id' => $mission?->getKey(),
             'reference' => sprintf('REM-%s-%06d', now()->format('Y'), DB::scalar("SELECT nextval('refund_reference_seq')")),
             'original_transaction_id' => $transaction->getKey(),
             'beneficiary_type' => $transaction->payer_type,
@@ -278,7 +306,6 @@ class Refunds
     private function send(Refund $refund, Admin $admin): Refund
     {
         $method = $refund->paymentMethod()->with('operator')->firstOrFail();
-        $mission = $refund->mission()->with('site')->firstOrFail();
 
         $sent = $this->disbursements->send(
             $method,
@@ -293,19 +320,35 @@ class Refunds
         );
 
         if ($sent) {
-            /** @var PromoterProfile $profile */
-            $profile = $mission->site->promoterProfile;
-            $this->notifier->refundExecuted($refund->refresh(), $profile, $mission->site);
+            $this->notifyExecuted($refund->refresh());
         }
 
         return $refund->refresh();
     }
 
+    /**
+     * Le promoteur est prévenu sur le chantier de la mission quand il y en a une ; l’entrepreneur dans son application.
+     */
+    private function notifyExecuted(Refund $refund): void
+    {
+        $site = $refund->mission()->with('site.promoterProfile')->first()?->site;
+        $beneficiary = $refund->beneficiary;
+
+        match (true) {
+            $site !== null => $this->notifier->refundExecuted($refund, $site->promoterProfile, $site),
+            $beneficiary instanceof PromoterProfile => $this->notifier->refundExecuted($refund, $beneficiary, null),
+            $beneficiary instanceof Contractor => $this->contractorNotifier->refundExecuted($refund, $beneficiary),
+            default => null,
+        };
+    }
+
     private function holder(Refund $refund): string
     {
-        $user = PromoterProfile::query()->with('user')->findOrFail($refund->beneficiary_id)->user;
-
-        return trim($user->first_name.' '.$user->last_name);
+        return match (true) {
+            ($beneficiary = $refund->beneficiary) instanceof Contractor => (string) $beneficiary->name,
+            $beneficiary instanceof PromoterProfile => trim($beneficiary->user->first_name.' '.$beneficiary->user->last_name),
+            default => throw ValidationException::withMessages(['refund' => 'Le bénéficiaire de ce remboursement est introuvable.']),
+        };
     }
 
     private function lock(Refund $refund, RefundStatus ...$statuses): Refund

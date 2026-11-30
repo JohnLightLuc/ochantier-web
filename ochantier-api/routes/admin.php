@@ -517,6 +517,7 @@ Route::middleware('auth:admin')->group(function () {
             Route::get('schedules/{scheduleId}', 'schedule')->whereUuid('scheduleId')->middleware('admin.can:payments.read')->name('schedules.show');
             Route::post('schedules/{scheduleId}/remind', 'remind')->whereUuid('scheduleId')->middleware('admin.can:payments.update')->name('schedules.remind');
             Route::get('{transactionId}', 'show')->whereUuid('transactionId')->middleware('admin.can:payments.read')->name('show');
+            Route::post('{transactionId}/refund', 'refund')->whereUuid('transactionId')->middleware('admin.can:payments.update')->name('refund');
         });
 
         // Pointages : liste, export, fiche d’une journée, relance du promoteur, anomalies et corrections.

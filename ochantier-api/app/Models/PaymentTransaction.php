@@ -5,10 +5,13 @@ namespace App\Models;
 use App\Enums\PaymentTransactionDirection;
 use App\Enums\PaymentTransactionPurpose;
 use App\Enums\PaymentTransactionStatus;
+use App\Enums\RefundOrigin;
+use App\Enums\RefundStatus;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * Toute opération auprès du prestataire : encaissement, décaissement, remboursement.
@@ -72,6 +75,16 @@ class PaymentTransaction extends Model
     public function refund(): BelongsTo
     {
         return $this->belongsTo(Refund::class);
+    }
+
+    /**
+     * Remboursement en cours ou réglé d’un paiement encaissé mais non appliqué (un seul à la fois).
+     *
+     * @return HasOne<Refund, $this>
+     */
+    public function unappliedRefund(): HasOne
+    {
+        return $this->hasOne(Refund::class, 'original_transaction_id')->where('origin', RefundOrigin::NonApplique)->where('status', '<>', RefundStatus::Refuse);
     }
 
     /**

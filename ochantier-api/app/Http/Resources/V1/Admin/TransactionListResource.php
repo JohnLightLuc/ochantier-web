@@ -24,7 +24,13 @@ class TransactionListResource extends Resource
             'status' => $this->status($this->status),
             'purpose' => $this->status($this->purpose),
             'settlement' => isset($this->metadata['settlement'])
-                ? ['status' => $this->metadata['settlement']['status'], 'label' => 'Encaissé, non appliqué', 'reason' => $this->metadata['settlement']['reason'] ?? null]
+                ? [
+                    'status' => $this->metadata['settlement']['status'],
+                    'label' => 'Encaissé, non appliqué',
+                    'reason' => $this->metadata['settlement']['reason'] ?? null,
+                    'refund' => $this->unappliedRefund ? ['id' => $this->unappliedRefund->id, 'reference' => $this->unappliedRefund->reference, 'status' => $this->status($this->unappliedRefund->status)] : null,
+                    'can_refund' => $this->unappliedRefund === null,
+                ]
                 : null,
             'label' => $this->metadata['label'] ?? null,
             'site' => $this->site_key ? ['id' => $this->site_key, 'reference' => $this->site_reference, 'label' => $this->site_label] : null,

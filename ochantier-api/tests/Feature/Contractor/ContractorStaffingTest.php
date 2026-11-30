@@ -13,6 +13,8 @@ use App\Models\Admin;
 use App\Models\Assignment;
 use App\Models\Notification;
 use App\Models\Offer;
+use App\Models\PaymentMethod;
+use App\Models\PaymentOperator;
 use App\Models\PaymentTransaction;
 use App\Models\StaffingRequest;
 use App\Support\Auth\AdminSessions;
@@ -357,6 +359,53 @@ class ContractorStaffingTest extends ContractorMarketTestCase
             ->assertJsonPath('data.settlement', 'non_applique')
             ->assertJsonPath('message', 'Paiement reçu, mais il n’a pas pu être appliqué. Notre équipe vous contacte pour le remboursement.');
         $this->assertFalse(app(PaymentHolds::class)->isHeld('staffing_request', $id));
+    }
+
+    public function test_a_deposit_not_applied_is_refunded_to_the_contractor_from_the_back_office(): void
+    {
+        $id = $this->offered();
+        $this->pay($id, '0712341111');
+        StaffingRequest::query()->findOrFail($id)->update(['status' => StaffingRequestStatus::Annulee]);
+        app(ContractorPayments::class)->resolve($this->deposit($id), GatewayResult::succeeded('SIM-TARDIF'), TransactionStatusSource::Webhook);
+        $transaction = $this->deposit($id);
+        $total = $transaction->amount + $transaction->fees_amount;
+
+        $preparer = Admin::factory()->role('finance')->create();
+        $approver = Admin::factory()->role('finance')->create();
+        $as = fn (Admin $admin) => $this->withAccessToken(app(AdminSessions::class)->open($admin, new DeviceContext('Chrome', null, 'web', null, '127.0.0.1', 'phpunit'))->accessToken);
+
+        $as($preparer)->getJson('/api/v1/admin/payments?settlement=non_applique&payer=contractor')->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.payer.type', 'contractor')
+            ->assertJsonPath('data.0.settlement.can_refund', true)
+            ->assertJsonPath('data.0.settlement.refund', null);
+
+        $refund = $this->postJson("/api/v1/admin/payments/{$transaction->id}/refund")->assertCreated()
+            ->assertJsonPath('message', 'Remboursement demandé : il doit être validé par une autre personne.')
+            ->assertJsonPath('data.origin.value', 'non_applique')
+            ->assertJsonPath('data.status.value', 'demande')
+            ->assertJsonPath('data.amount', $total)
+            ->assertJsonPath('data.mission', null)
+            ->assertJsonPath('data.site', null)
+            ->assertJsonPath('data.beneficiary.type', 'contractor')
+            ->assertJsonPath('data.beneficiary.name', $this->contractor->name)
+            ->assertJsonPath('data.promoter.full_name', $this->contractor->name)
+            ->assertJsonPath('data.transaction.reference', $transaction->reference)
+            ->assertJsonPath('data.reason', 'Paiement '.$transaction->reference.' encaissé mais non appliqué : Cette offre n’est plus en attente de paiement.')
+            ->json('data.id');
+        $this->postJson("/api/v1/admin/payments/{$transaction->id}/refund")->assertUnprocessable()->assertJsonPath('errors.refund.0', 'Un remboursement est déjà demandé pour ce paiement.');
+        $this->getJson('/api/v1/admin/payments?settlement=non_applique')->assertJsonPath('data.0.settlement.refund.id', $refund)->assertJsonPath('data.0.settlement.can_refund', false);
+        $this->getJson('/api/v1/admin/refunds?search='.urlencode((string) $this->contractor->name))->assertOk()->assertJsonPath('meta.total', 1);
+
+        $operator = PaymentOperator::query()->where('code', 'orange_money')->firstOrFail();
+        $this->postJson("/api/v1/admin/refunds/{$refund}/number", ['operator_id' => $operator->id, 'dial_code' => '225', 'phone_number' => '0712345678'])->assertOk()
+            ->assertJsonPath('data.can_approve', false);
+        $this->assertSame('contractor', PaymentMethod::query()->where('owner_id', $this->contractor->id)->sole()->owner_type);
+
+        $as($approver)->postJson("/api/v1/admin/refunds/{$refund}/approve")->assertOk()
+            ->assertJsonPath('message', 'Remboursement envoyé.')
+            ->assertJsonPath('data.status.value', 'execute');
+        $this->assertTrue(Notification::query()->where('recipient_id', $this->user->id)->where('event_code', 'payment.refunded')->exists());
     }
 
     public function test_a_payment_of_another_account_is_not_found(): void

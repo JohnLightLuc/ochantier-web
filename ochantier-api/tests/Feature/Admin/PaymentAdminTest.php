@@ -95,6 +95,39 @@ class PaymentAdminTest extends PromoterTestCase
         $this->getJson('/api/v1/admin/payments?settlement=non_applique&payer=contractor')->assertJsonPath('meta.total', 0);
     }
 
+    public function test_only_a_collection_not_applied_is_refunded_and_a_refused_refund_can_be_asked_again(): void
+    {
+        $this->confirmSite();
+        $transaction = PaymentTransaction::query()->sole();
+        $preparer = Admin::factory()->role('finance')->create();
+        $approver = Admin::factory()->role('finance')->create();
+        $as = fn (Admin $admin) => $this->withAccessToken(app(AdminSessions::class)->open($admin, new DeviceContext('Chrome', null, 'web', null, '127.0.0.1', 'phpunit'))->accessToken);
+
+        $as($preparer)->postJson("/api/v1/admin/payments/{$transaction->id}/refund")->assertUnprocessable()
+            ->assertJsonPath('errors.refund.0', 'Seul un paiement encaissé mais non appliqué peut être remboursé ici.');
+
+        $transaction->forceFill(['metadata' => [...$transaction->metadata, 'settlement' => ['status' => 'non_applique', 'reason' => 'Le montant à régler a changé depuis la demande de paiement.']]])->save();
+        $refund = $this->postJson("/api/v1/admin/payments/{$transaction->id}/refund")->assertCreated()
+            ->assertJsonPath('data.amount', $transaction->amount + $transaction->fees_amount)
+            ->assertJsonPath('data.mission', null)
+            ->assertJsonPath('data.beneficiary.type', 'promoter')
+            ->assertJsonPath('data.beneficiary.id', $transaction->payer_id)
+            ->assertJsonPath('data.transaction.purpose.value', 'acompte')
+            ->json('data.id');
+        $this->assertTrue(AuditLog::query()->where('action', 'payments.refund_requested')->exists());
+
+        $this->getJson('/api/v1/admin/refunds?origin=non_applique')->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $refund)->assertJsonPath('data.0.beneficiary.label', 'Promoteur');
+        $this->getJson('/api/v1/admin/refunds?origin=litige')->assertJsonPath('meta.total', 0);
+        $this->getJson('/api/v1/admin/refunds?search='.$transaction->reference)->assertJsonPath('meta.total', 1);
+        $this->getJson('/api/v1/admin/refunds/export')->assertOk()->assertHeader('content-type', 'text/csv; charset=UTF-8');
+
+        $as($approver)->postJson("/api/v1/admin/refunds/{$refund}/refuse", ['reason' => 'Paiement appliqué à la main.'])->assertOk();
+        $this->getJson('/api/v1/admin/payments?settlement=non_applique')->assertJsonPath('data.0.settlement.refund', null)->assertJsonPath('data.0.settlement.can_refund', true);
+        $as($preparer)->postJson("/api/v1/admin/payments/{$transaction->id}/refund")->assertCreated();
+
+        $this->asAdmin('operations')->postJson("/api/v1/admin/payments/{$transaction->id}/refund")->assertForbidden();
+    }
+
     public function test_the_collection_page_shows_settled_schedules_receipt_and_history(): void
     {
         $this->confirmSite();

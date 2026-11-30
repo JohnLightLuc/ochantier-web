@@ -11,7 +11,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 /**
- * Remboursement au promoteur (double validation).
+ * Remboursement au payeur, promoteur ou entrepreneur (double validation) : d’une mission, ou d’un paiement encaissé
+ * mais non appliqué.
  */
 class Refund extends Model
 {
