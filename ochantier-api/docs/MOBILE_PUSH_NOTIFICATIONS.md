@@ -7,7 +7,7 @@ Chaque push correspond à une notification du centre de notifications (même `id
 centre de notifications sont décrits dans [README_MOBILE_NOTIFICATIONS.md](README_MOBILE_NOTIFICATIONS.md).
 
 ---
-
+ 
 ## 1. Format du message FCM
 
 Un seul format pour toutes les apps : un bloc `notification` affiché par le système et un bloc `data` lu par l’app, envoyés
