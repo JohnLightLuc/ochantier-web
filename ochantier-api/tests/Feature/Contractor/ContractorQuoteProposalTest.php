@@ -15,6 +15,7 @@ use App\Models\QuoteRequest;
 use App\Models\QuoteVersion;
 use App\Models\Site;
 use App\Models\User;
+use App\Support\Payments\PaymentHolds;
 use App\Support\Promoter\QuoteRequests;
 use Carbon\CarbonImmutable;
 use Illuminate\Testing\TestResponse;
@@ -235,6 +236,28 @@ class ContractorQuoteProposalTest extends ContractorMarketTestCase
         $this->artisan('ochantier:simulate-quote-promoter', ['proposal' => $proposal, 'action' => 'accuser-reception'])
             ->expectsOutputToContain('Aucun devis envoyé')
             ->assertFailed();
+    }
+
+    public function test_a_proposal_cannot_be_withdrawn_while_the_promoter_pays_the_order(): void
+    {
+        $site = $this->quoteRequest('Villa Riviera', 'Cocody', ['electricien']);
+        $line = $this->line($site, 'electricien');
+        $proposal = $this->asContractor()->propose($line->id)->json('data.id');
+
+        app(PaymentHolds::class)->acquire([['quote_request', $line->quote_request_id]], 'commande-en-cours');
+
+        $this->getJson("/api/v1/contractor/quote-proposals/{$proposal}")
+            ->assertJsonPath('data.actions.withdraw', false)
+            ->assertJsonPath('data.withdraw_warning', null);
+        $this->postJson("/api/v1/contractor/quote-proposals/{$proposal}/withdraw")
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.proposal.0', 'Le promoteur est en train de commander les devis : vous ne pouvez pas retirer votre proposition pour le moment.');
+        $this->assertSame(QuoteBidStatus::Proposee, QuoteBid::query()->findOrFail($proposal)->status);
+
+        $this->travel(PaymentHolds::HOLD_MINUTES + 1)->minutes();
+
+        $this->getJson("/api/v1/contractor/quote-proposals/{$proposal}")->assertJsonPath('data.actions.withdraw', true);
+        $this->postJson("/api/v1/contractor/quote-proposals/{$proposal}/withdraw")->assertOk()->assertJsonPath('data.status.value', 'retiree');
     }
 
     public function test_cancelling_the_request_closes_the_pending_proposals(): void

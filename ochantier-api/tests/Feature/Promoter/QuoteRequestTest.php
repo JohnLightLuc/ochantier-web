@@ -139,9 +139,21 @@ class QuoteRequestTest extends PromoterTestCase
     {
         $site = $this->quoteRequest(['macon', 'peintre']);
         $received = fn () => Notification::query()->where('recipient_id', $this->promoter->id)->where('event_code', 'quote.offers_received');
+        $macon = $this->line($site, 'macon')->trade->label;
+        $peintre = $this->line($site, 'peintre')->trade->label;
+        $orderable = fn (array $quote) => collect($quote['trades'])->mapWithKeys(fn (array $line) => [$line['trade']['code'] => $line['orderable']])->all();
+
+        $quote = $this->getJson("/api/v1/promoter/sites/{$site['id']}/quote-request")->assertJsonPath('data.ready_to_order', false)->json('data');
+        $this->assertSame(['macon' => false, 'peintre' => false], $orderable($quote));
+        $this->assertContains($quote['order_blocked_reason'], ['En attente d’une offre pour « '.$macon.' » et « '.$peintre.' ».', 'En attente d’une offre pour « '.$peintre.' » et « '.$macon.' ».']);
 
         $this->bid($this->line($site, 'macon'), 'Koné Bâtiment', 20000, 4.5);
         $this->assertFalse($received()->exists());
+        $quote = $this->getJson("/api/v1/promoter/sites/{$site['id']}/quote-request")
+            ->assertJsonPath('data.ready_to_order', false)
+            ->assertJsonPath('data.order_blocked_reason', 'En attente d’une offre pour « '.$peintre.' ».')
+            ->json('data');
+        $this->assertSame(['macon' => true, 'peintre' => false], $orderable($quote));
 
         $this->bid($this->line($site, 'peintre'), 'Déco Plus', 15000, 4.2);
         $this->bid($this->line($site, 'macon'), 'Traoré & Fils', 18000, 4.8);
@@ -150,7 +162,11 @@ class QuoteRequestTest extends PromoterTestCase
         $this->assertSame('Offres de devis reçues', $notification->title);
         $this->assertSame('Villa Riviera : chaque corps de métier a reçu au moins une offre. Choisissez une offre par métier pour commander les devis.', $notification->body);
         $this->assertEquals(['type' => 'quote_request', 'id' => $site['id']], $notification->data['target']);
-        $this->getJson("/api/v1/promoter/sites/{$site['id']}/quote-request")->assertJsonPath('data.ready_to_order', true);
+        $this->getJson("/api/v1/promoter/sites/{$site['id']}/quote-request")
+            ->assertJsonPath('data.ready_to_order', true)
+            ->assertJsonPath('data.order_blocked_reason', null)
+            ->assertJsonPath('data.trades.0.orderable', true)
+            ->assertJsonPath('data.trades.1.orderable', true);
     }
 
     public function test_a_quote_request_can_be_cancelled_before_the_order(): void

@@ -3805,7 +3805,7 @@
                 "withdraw"
               ]
             },
-            "description": "Retire une proposition en attente : le promoteur ne peut plus la retenir et elle ne peut pas être renvoyée. **422** après la commande."
+            "description": "Retire une proposition en attente : le promoteur ne peut plus la retenir et elle ne peut pas être renvoyée. **422** après la commande. **422** aussi pendant que le promoteur paie la commande des devis (« Le promoteur est en train de commander les devis : vous ne pouvez pas retirer votre proposition pour le moment. ») ; `actions.withdraw` vaut alors `false`. Avant de confirmer, afficher `withdraw_warning` (le retrait est définitif)."
           },
           "response": [
             {

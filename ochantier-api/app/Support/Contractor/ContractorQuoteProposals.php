@@ -161,7 +161,7 @@ class ContractorQuoteProposals
         $versions = $bid->versions->sortBy('version')->values();
         $last = $versions->last();
         $sent = $versions->filter(fn (QuoteVersion $version) => $version->status !== QuoteVersionStatus::Brouillon);
-        $withdrawable = $bid->status === QuoteBidStatus::Proposee && $request->status === QuoteRequestStatus::Recherche;
+        $withdrawable = $bid->status === QuoteBidStatus::Proposee && $request->status === QuoteRequestStatus::Recherche && ! $this->quotes->isBeingOrdered($bid);
 
         return [
             ...$this->card($bid),

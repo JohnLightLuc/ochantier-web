@@ -25,6 +25,7 @@ use App\Support\Contractor\ContractorNotifier;
 use App\Support\Documents\DocumentStore;
 use App\Support\Documents\SimplePdf;
 use App\Support\Media\MediaStore;
+use App\Support\Payments\PaymentHolds;
 use App\Support\PhoneNumber;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
@@ -384,10 +385,23 @@ class QuoteRequests
             throw ValidationException::withMessages(['proposal' => 'Seule une proposition en attente peut être retirée.']);
         }
 
+        if ($this->isBeingOrdered($bid)) {
+            throw ValidationException::withMessages(['proposal' => 'Le promoteur est en train de commander les devis : vous ne pouvez pas retirer votre proposition pour le moment.']);
+        }
+
         $bid->update(['status' => QuoteBidStatus::Retiree, 'withdrawn_at' => now()]);
         $this->notifyOfferWithdrawn($bid);
 
         return $bid;
+    }
+
+    /**
+     * Le promoteur paie en ce moment la commande de la demande : l’offre ne doit plus bouger, sinon le paiement
+     * serait encaissé sans pouvoir être appliqué.
+     */
+    public function isBeingOrdered(QuoteBid $bid): bool
+    {
+        return app(PaymentHolds::class)->isHeld('quote_request', $bid->quoteRequestTrade->quote_request_id);
     }
 
     /**
@@ -769,6 +783,23 @@ class QuoteRequests
     }
 
     /**
+     * Pourquoi la commande des devis n’est pas encore possible : les corps de métier encore sans offre. Null si la
+     * demande n’est plus en recherche ou si chaque métier a une offre à choisir.
+     *
+     * @param  Collection<int, array<string, mixed>>  $trades
+     */
+    private function orderBlockedReason(bool $searching, Collection $trades): ?string
+    {
+        $waiting = $trades->reject(fn (array $line) => $line['orderable'])->map(fn (array $line) => '« '.$line['trade']['label'].' »')->values();
+
+        if (! $searching || $waiting->isEmpty()) {
+            return null;
+        }
+
+        return 'En attente d’une offre pour '.$waiting->join(', ', ' et ').'.';
+    }
+
+    /**
      * « Offres de devis », « Devis commandé », « Devis reçu » du détail chantier.
      *
      * @return array<string, mixed>
@@ -787,6 +818,7 @@ class QuoteRequests
                 'trade' => $line->trade->only(['id', 'code', 'label']),
                 'status' => ['value' => $line->status->value, 'label' => $line->status->label()],
                 'offers' => $bids->values()->map(fn (QuoteBid $bid, int $rank) => [...$this->bid($bid, $line), 'is_best' => $rank === 0])->all(),
+                'orderable' => $searching && $bids->isNotEmpty(),
                 'selected' => $line->selectedBid ? $this->bid($line->selectedBid, $line) : null,
                 'visit' => $line->selectedBid ? $this->visit($line->selectedBid) : null,
                 'versions' => $line->versions->where('status', '!=', QuoteVersionStatus::Brouillon)->sortBy('version')->map(fn (QuoteVersion $version) => $this->version($version))->values()->all(),
@@ -801,7 +833,8 @@ class QuoteRequests
             'notes' => $request->notes,
             'trades' => $trades->all(),
             'offers_count' => $trades->sum(fn (array $line) => count($line['offers'])),
-            'ready_to_order' => $searching && $trades->every(fn (array $line) => $line['offers'] !== []),
+            'ready_to_order' => $searching && $trades->every(fn (array $line) => $line['orderable']),
+            'order_blocked_reason' => $this->orderBlockedReason($searching, $trades),
             'total_amount' => $request->total_amount,
             'quotes_total_amount' => $request->status === QuoteRequestStatus::Recu ? (int) $lines->sum('quote_total_amount') : null,
             'can_cancel' => $searching,
