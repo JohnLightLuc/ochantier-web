@@ -14,6 +14,7 @@ use App\Models\ContractorBid;
 use App\Models\Document;
 use App\Models\Offer;
 use App\Models\OfferMilestone;
+use App\Models\QuoteRequest;
 use App\Models\QuoteRequestTrade;
 use App\Models\Site;
 use App\Models\Trade;
@@ -57,26 +58,42 @@ class ContractorOpportunities
     public function __construct(private DocumentStore $documents, private MediaStore $media, private QuoteRequests $quotes) {}
 
     /**
-     * Opportunités éligibles et ouvertes, triées par date limite ; meta : compteurs par onglet, opportunités hors
-     * profil, métiers et villes du profil.
+     * Opportunités éligibles et ouvertes, triées par date limite (la plus proche d’abord) ; meta : pagination, compteurs
+     * par onglet, opportunités hors profil, métiers et villes du profil. Sans taille de page, toute la liste est
+     * renvoyée sur une seule page.
      *
      * @return array{data: list<array<string, mixed>>, meta: array<string, mixed>}
      */
-    public function list(Contractor $contractor, string $kind, ?string $search = null): array
+    public function list(Contractor $contractor, string $kind, ?string $search = null, ?int $perPage = null, int $page = 1): array
     {
         $quotes = $this->searched($this->eligibleQuotes($contractor), $search, 'quoteRequest.site');
         $offers = $this->searched($this->eligibleOffers($contractor), $search, 'site');
+        $counts = [self::QUOTES => $quotes->count(), self::OFFERS => $offers->count()];
+        $total = $counts[$kind];
+
+        if ($perPage === null) {
+            [$perPage, $page] = [max(1, $total), 1];
+        }
 
         $items = $kind === self::OFFERS
-            ? $offers->with([...self::SITE_WITH, 'site.quoteRequests.trades.trade'])->orderBy('application_deadline')->get()->map(fn (Offer $offer) => $this->offerCard($contractor, $offer))
-            : $quotes->with(['trade', ...array_map(fn (string $relation) => 'quoteRequest.'.$relation, self::SITE_WITH), 'quoteRequest.site.documents.documentType'])->get()
-                ->sortBy(fn (QuoteRequestTrade $line) => $line->quoteRequest->response_deadline)->values()->map(fn (QuoteRequestTrade $line) => $this->quoteCard($contractor, $line));
+            ? $offers->with([...self::SITE_WITH, 'site.quoteRequests.trades.trade', 'contractorBids' => fn ($query) => $query->where('contractor_id', $contractor->getKey())])
+                ->orderBy('application_deadline')->orderBy('id')
+                ->forPage($page, $perPage)->get()->map(fn (Offer $offer) => $this->offerCard($contractor, $offer))
+            : $quotes->with(['trade', ...array_map(fn (string $relation) => 'quoteRequest.'.$relation, self::SITE_WITH), 'quoteRequest.site.documents.documentType',
+                'bids' => fn ($query) => $query->where('contractor_id', $contractor->getKey())])
+                ->orderBy(QuoteRequest::query()->select('response_deadline')->whereColumn('quote_requests.id', 'quote_request_trades.quote_request_id'))
+                ->orderBy('quote_request_trades.id')
+                ->forPage($page, $perPage)->get()->map(fn (QuoteRequestTrade $line) => $this->quoteCard($contractor, $line));
 
         return [
             'data' => $items->values()->all(),
             'meta' => [
                 'kind' => $kind,
-                'counts' => [self::QUOTES => $quotes->count(), self::OFFERS => $offers->count()],
+                'current_page' => $page,
+                'last_page' => max(1, (int) ceil($total / $perPage)),
+                'per_page' => $perPage,
+                'total' => $total,
+                'counts' => $counts,
                 'excluded' => [
                     self::QUOTES => $this->openQuotes()->count() - $this->eligibleQuotes($contractor)->count(),
                     self::OFFERS => $this->openOffers()->count() - $this->eligibleOffers($contractor)->count(),
@@ -265,7 +282,7 @@ class ContractorOpportunities
             'documents_count' => $documents->reject(fn (Document $document) => $document->documentType->code === self::PHOTO_TYPE)->count(),
             'photos_count' => $documents->filter(fn (Document $document) => $document->documentType->code === self::PHOTO_TYPE)->count() + ($site->mainImageMedia ? 1 : 0),
             'status' => $this->status($this->isOpenQuote($line)),
-            'my_response' => ($bid = $line->bids()->where('contractor_id', $contractor->getKey())->first()) ? [
+            'my_response' => ($bid = $line->relationLoaded('bids') ? $line->bids->first() : $line->bids()->where('contractor_id', $contractor->getKey())->first()) ? [
                 'id' => $bid->id,
                 'amount' => $bid->amount,
                 'status' => ['value' => $bid->status->value, 'label' => $bid->status->label()],
@@ -278,7 +295,7 @@ class ContractorOpportunities
      */
     private function offerCard(Contractor $contractor, Offer $offer): array
     {
-        $bid = ContractorBid::query()->where('offer_id', $offer->getKey())->where('contractor_id', $contractor->getKey())->first();
+        $bid = $offer->relationLoaded('contractorBids') ? $offer->contractorBids->first() : ContractorBid::query()->where('offer_id', $offer->getKey())->where('contractor_id', $contractor->getKey())->first();
         $days = $offer->end_date ? (int) $offer->start_date->diffInDays($offer->end_date) + 1 : null;
 
         return [

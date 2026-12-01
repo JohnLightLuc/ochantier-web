@@ -42,6 +42,51 @@ class ContractorOpportunityTest extends ContractorMarketTestCase
         $this->getJson('/api/v1/contractor/opportunities?kind=chantiers')->assertUnprocessable();
     }
 
+    public function test_quote_requests_are_paginated_by_nearest_deadline(): void
+    {
+        $first = $this->line($this->quoteRequest('Villa Riviera', 'Cocody', ['electricien']), 'electricien');
+        $this->travel(1)->hours();
+        $second = $this->line($this->quoteRequest('Duplex Angré', 'Cocody', ['electricien']), 'electricien');
+        $this->travel(1)->hours();
+        $third = $this->line($this->quoteRequest('Immeuble Palmeraie', 'Cocody', ['electricien']), 'electricien');
+
+        $this->asContractor()->getJson('/api/v1/contractor/opportunities?kind=quotes')
+            ->assertOk()
+            ->assertJsonCount(3, 'data')
+            ->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('meta.last_page', 1)
+            ->assertJsonPath('meta.per_page', 3)
+            ->assertJsonPath('meta.total', 3);
+
+        $this->getJson('/api/v1/contractor/opportunities?kind=quotes&per_page=2')
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $first->id)
+            ->assertJsonPath('data.1.id', $second->id)
+            ->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('meta.last_page', 2)
+            ->assertJsonPath('meta.per_page', 2)
+            ->assertJsonPath('meta.total', 3)
+            ->assertJsonPath('meta.counts', ['quotes' => 3, 'offers' => 0]);
+
+        $this->getJson('/api/v1/contractor/opportunities?kind=quotes&per_page=2&page=2')
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $third->id)
+            ->assertJsonPath('meta.current_page', 2);
+
+        $this->getJson('/api/v1/contractor/opportunities?kind=quotes&page=1')
+            ->assertJsonCount(3, 'data')
+            ->assertJsonPath('meta.per_page', 20);
+        $this->getJson('/api/v1/contractor/opportunities?kind=quotes&limit=1&page=3')
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $third->id);
+        $this->getJson('/api/v1/contractor/opportunities?kind=quotes&per_page=2&page=5')
+            ->assertJsonCount(0, 'data')
+            ->assertJsonPath('meta.total', 3);
+        $this->getJson('/api/v1/contractor/opportunities?per_page=101')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('per_page');
+    }
+
     public function test_the_quote_request_detail_hides_the_exact_address_until_the_order(): void
     {
         $site = $this->quoteRequest('Villa Riviera', 'Cocody', ['electricien', 'plombier']);

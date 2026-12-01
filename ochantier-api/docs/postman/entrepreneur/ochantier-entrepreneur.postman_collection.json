@@ -2486,9 +2486,26 @@
               "path": [
                 "contractor",
                 "opportunities"
+              ],
+              "query": [
+                {
+                  "key": "kind",
+                  "value": "quotes",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1",
+                  "disabled": true
+                },
+                {
+                  "key": "per_page",
+                  "value": "20",
+                  "disabled": true
+                }
               ]
             },
-            "description": "Onglet « Demandes de devis » de l’écran « Opportunités » : corps de métier en recherche, dans votre ville principale ou vos zones complémentaires et pour vos métiers, avant leur date limite, triés par date limite. Consultable avant la vérification du profil.\n\n| Paramètre | Description |\n|---|---|\n| `kind` | `quotes` (par défaut) ou `offers`. |\n| `search` | Titre ou référence du chantier, commune ou quartier. |\n\nChaque opportunité (`data[]`) :\n\n| Champ | Description |\n|---|---|\n| `id`, `kind` | `quote_request` (demande de devis, un corps de métier) ou `contractor_offer` (offre contractuelle). |\n| `reference` | Référence de la demande (`DV-…`) ou de l’offre (`OF-…`). |\n| `trade` / `trades` | Métier demandé ; pour une offre, métiers de la demande de devis du chantier (vide : tous les métiers). |\n| `site` | `reference`, `title`, `neighborhood`, `commune`, `city`, `place` (« Cocody, Abidjan »), `image_url`. Jamais l’adresse exacte. |\n| `deadline` | `at`, `expired`, `soon` (moins de 36 h), `remaining_seconds` (compte à rebours). |\n| `documents_count`, `photos_count` | Demande de devis : pièces non sensibles jointes au chantier. |\n| `amount`, `period` | Offre : montant proposé (FCFA), `start_date`, `end_date`, `days`. |\n| `status` | `ouverte` ou `fermee`. |\n| `my_response` | Votre réponse si vous en avez envoyé une (`amount`, `status`, `attributed`), sinon `null`. |\n\n`meta` : `counts` (opportunités par onglet), `excluded` (opportunités ouvertes hors de votre profil), `profile` (métiers et villes, pour les puces du résumé), `can_respond` et `notice` à afficher tant que le profil n’est pas vérifié.\n\n**404** tant que le profil n’est pas choisi."
+            "description": "Onglet « Demandes de devis » de l’écran « Opportunités » : corps de métier en recherche, dans votre ville principale ou vos zones complémentaires et pour vos métiers, avant leur date limite, triés par date limite. Consultable avant la vérification du profil.\n\n| Paramètre | Description |\n|---|---|\n| `kind` | `quotes` (par défaut) ou `offers`. |\n| `search` | Titre ou référence du chantier, commune ou quartier. |\n| `page` | Page demandée (à partir de 1). Facultatif. |\n| `per_page` | Taille de page, de 1 à 100 (alias `limit`). 20 par défaut dès que `page`, `per_page` ou `limit` est envoyé. |\n\nChaque opportunité (`data[]`) :\n\n| Champ | Description |\n|---|---|\n| `id`, `kind` | `quote_request` (demande de devis, un corps de métier) ou `contractor_offer` (offre contractuelle). |\n| `reference` | Référence de la demande (`DV-…`) ou de l’offre (`OF-…`). |\n| `trade` / `trades` | Métier demandé ; pour une offre, métiers de la demande de devis du chantier (vide : tous les métiers). |\n| `site` | `reference`, `title`, `neighborhood`, `commune`, `city`, `place` (« Cocody, Abidjan »), `image_url`. Jamais l’adresse exacte. |\n| `deadline` | `at`, `expired`, `soon` (moins de 36 h), `remaining_seconds` (compte à rebours). |\n| `documents_count`, `photos_count` | Demande de devis : pièces non sensibles jointes au chantier. |\n| `amount`, `period` | Offre : montant proposé (FCFA), `start_date`, `end_date`, `days`. |\n| `status` | `ouverte` ou `fermee`. |\n| `my_response` | Votre réponse si vous en avez envoyé une (`amount`, `status`, `attributed`), sinon `null`. |\n\n`meta` : `counts` (opportunités par onglet), `excluded` (opportunités ouvertes hors de votre profil), `profile` (métiers et villes, pour les puces du résumé), `can_respond` et `notice` à afficher tant que le profil n’est pas vérifié.\n\n**404** tant que le profil n’est pas choisi.\n\n**Pagination** (facultative, valable aussi pour `kind=offers`) : sans `page`, `per_page` ni `limit`, toute la liste est renvoyée sur une seule page, comme avant. `meta` contient toujours `current_page`, `last_page`, `per_page` et `total` (nombre d’opportunités de l’onglet, égal à `meta.counts[kind]`). Tri : date limite la plus proche d’abord, stable d’une page à l’autre. Une page au-delà de la dernière renvoie `data: []`."
           },
           "response": [
             {

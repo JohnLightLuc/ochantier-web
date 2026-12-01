@@ -19,7 +19,8 @@ class OpportunityController extends Controller
 
     public function index(OpportunityIndexRequest $request): JsonResponse
     {
-        $list = $this->opportunities->list(ProfileController::contractor($request), $request->validated('kind') ?? ContractorOpportunities::QUOTES, $request->validated('search'));
+        $list = $this->opportunities->list(ProfileController::contractor($request), $request->validated('kind') ?? ContractorOpportunities::QUOTES, $request->validated('search'),
+            $request->perPage(), $request->page());
 
         return ApiResponse::success($list['data'], meta: $list['meta']);
     }
