@@ -74,6 +74,10 @@ class ContractorQuoteProposalTest extends ContractorMarketTestCase
             ->assertJsonPath('data.status.value', 'retiree')
             ->assertJsonPath('data.tracking.1.state', 'failed');
         $this->asPromoter()->getJson("/api/v1/promoter/sites/{$site['id']}/quote-request")->assertJsonPath('data.trades.0.offers', []);
+
+        $notification = Notification::query()->where('recipient_id', $this->promoter->id)->where('event_code', 'quote.offer_withdrawn')->where('channel', 'in_app')->sole();
+        $this->assertSame('Offre de devis retirée · Villa Riviera', $notification->title);
+        $this->assertStringContainsString('ce corps de métier n’a plus d’offre', $notification->body);
     }
 
     public function test_an_unverified_contractor_cannot_propose(): void

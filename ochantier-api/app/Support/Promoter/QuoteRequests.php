@@ -380,8 +380,25 @@ class QuoteRequests
         }
 
         $bid->update(['status' => QuoteBidStatus::Retiree, 'withdrawn_at' => now()]);
+        $this->notifyOfferWithdrawn($bid);
 
         return $bid;
+    }
+
+    /**
+     * « Offre de devis retirée » : prévient le promoteur qu’une offre ne peut plus être choisie, et qu’il n’en reste
+     * aucune pour ce corps de métier s’il s’agissait de la dernière.
+     */
+    private function notifyOfferWithdrawn(QuoteBid $bid): void
+    {
+        $line = $bid->quoteRequestTrade;
+        $site = $line->quoteRequest->site;
+        $remaining = $line->bids()->where('status', QuoteBidStatus::Proposee->value)->count();
+
+        app(PromoterNotifier::class)->notify($site->promoterProfile, 'quote.offer_withdrawn', 'Offre de devis retirée · '.$site->label,
+            ($bid->contractor?->name ?? 'Le professionnel').' a retiré son offre « '.$line->trade->label.' ». '
+            .($remaining > 0 ? $remaining.' offre'.($remaining > 1 ? 's restent' : ' reste').' à choisir pour ce métier.' : 'Pour l’instant, ce corps de métier n’a plus d’offre.'),
+            $site, ['type' => 'quote_request', 'id' => $site->id], $bid, 'quote.offer_withdrawn:'.$bid->id);
     }
 
     /**

@@ -115,6 +115,7 @@ Destinataires : le propriétaire du compte ; avec un abonnement en cours, aussi 
 | `replacement.proposed` | Remplaçants proposés · `<chantier>` | `replacement` | offres | — |
 | `offer.reminder` | Rappel · `<chantier>` | `site` | offres | — |
 | `quote.offers_received` | Offres de devis reçues | `quote_request` | offres | — |
+| `quote.offer_withdrawn` | Offre de devis retirée · `<chantier>` | `quote_request` | offres | — |
 | `quote.reschedule_requested` | Report de visite proposé | `quote_request` | offres | oui |
 | `quote.visit_done` | Visite réalisée à confirmer | `quote_request` | offres | — |
 | `quote.visit_decided` | Visite confirmée par O’CHANTIER · Visite à refaire | `quote_request` | offres | — |
