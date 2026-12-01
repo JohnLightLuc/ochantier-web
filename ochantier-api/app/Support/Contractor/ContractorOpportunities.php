@@ -5,6 +5,7 @@ namespace App\Support\Contractor;
 use App\Enums\ContractorBidStatus;
 use App\Enums\OfferStatus;
 use App\Enums\OfferType;
+use App\Enums\QuoteBidStatus;
 use App\Enums\QuoteRequestStatus;
 use App\Enums\QuoteRequestTradeStatus;
 use App\Http\Resources\V1\DocumentResource;
@@ -111,6 +112,7 @@ class ContractorOpportunities
         $site = $request->site;
         $open = $this->isOpenQuote($line);
         $exclusion = $this->exclusion($contractor, $site, collect([$line->trade]));
+        $bid = $line->bids()->where('contractor_id', $contractor->getKey())->first();
 
         return [
             ...$this->quoteCard($contractor, $line),
@@ -118,7 +120,7 @@ class ContractorOpportunities
             'site' => $this->siteDetail($site),
             'other_trades' => $request->trades->reject(fn (QuoteRequestTrade $other) => $other->is($line))
                 ->map(fn (QuoteRequestTrade $other) => $other->trade->only(['id', 'code', 'label']))->values()->all(),
-            'response' => $this->response($contractor, $open, $request->response_deadline, $exclusion, 'Proposer ma prestation de devis', $line->bids()->where('contractor_id', $contractor->getKey())->exists()),
+            'response' => $this->response($contractor, $open, $request->response_deadline, $exclusion, 'Proposer ma prestation de devis', $bid !== null, $bid?->status === QuoteBidStatus::Retiree),
             'proposal_options' => ['service_fee_percent' => $this->quotes->serviceFeePercent(), 'slots' => QuoteRequests::SLOTS, 'durations' => QuoteRequests::DURATIONS],
         ];
     }
@@ -406,9 +408,10 @@ class ContractorOpportunities
      *
      * @return array{can_respond: bool, action: string, reason: string|null, eligible: bool, answered: bool}
      */
-    private function response(Contractor $contractor, bool $open, ?CarbonInterface $deadline, ?string $exclusion, string $action, bool $answered = false): array
+    private function response(Contractor $contractor, bool $open, ?CarbonInterface $deadline, ?string $exclusion, string $action, bool $answered = false, bool $withdrawn = false): array
     {
         $reason = match (true) {
+            $withdrawn => QuoteRequests::WITHDRAWN_REASON,
             $answered => 'Vous avez déjà répondu : consultez votre proposition.',
             $exclusion !== null => 'Cette opportunité ne correspond pas à votre profil : '.$exclusion.'.',
             ! $open && $this->deadline($deadline)['expired'] => 'Le délai de réponse est expiré.',

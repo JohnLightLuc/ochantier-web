@@ -161,6 +161,7 @@ class ContractorQuoteProposals
         $versions = $bid->versions->sortBy('version')->values();
         $last = $versions->last();
         $sent = $versions->filter(fn (QuoteVersion $version) => $version->status !== QuoteVersionStatus::Brouillon);
+        $withdrawable = $bid->status === QuoteBidStatus::Proposee && $request->status === QuoteRequestStatus::Recherche;
 
         return [
             ...$this->card($bid),
@@ -191,14 +192,15 @@ class ContractorQuoteProposals
             'notice' => match (true) {
                 $bid->status === QuoteBidStatus::NonRetenue && $request->status === QuoteRequestStatus::Annule => 'Le promoteur a annulé sa demande de devis. Cette fiche reste consultable.',
                 $bid->status === QuoteBidStatus::NonRetenue => 'Le promoteur a retenu une autre proposition. Cette fiche reste consultable.',
-                $bid->status === QuoteBidStatus::Retiree => 'Cette proposition n’est plus active. Elle reste consultable.',
+                $bid->status === QuoteBidStatus::Retiree => 'Vous avez retiré cette proposition : vous ne pouvez plus répondre à cette demande. Elle reste consultable.',
                 $bid->status === QuoteBidStatus::Proposee => 'Le promoteur compare les meilleures propositions de chaque métier. La mission démarre après le paiement de sa commande.',
                 $ordered && $bid->visit_confirmation === QuoteVisitConfirmation::Contestee => 'Le promoteur indique que la visite n’a pas eu lieu. Vos frais de visite sont suspendus le temps que O’CHANTIER examine la situation.',
                 $ordered && $bid->visit_status === QuoteVisitStatus::Realisee && $bid->visit_confirmation === null => 'Visite déclarée : le promoteur a jusqu’au '.$this->quotes->confirmationDeadline($bid)->format('d/m/Y').' pour la confirmer. Sans réponse, elle sera confirmée et vos frais de visite deviendront dus.',
                 default => null,
             },
+            'withdraw_warning' => $withdrawable ? 'Retirer cette proposition est définitif : vous ne pourrez plus répondre à cette demande de devis.' : null,
             'actions' => [
-                'withdraw' => $bid->status === QuoteBidStatus::Proposee && $request->status === QuoteRequestStatus::Recherche,
+                'withdraw' => $withdrawable,
                 'mark_visited' => $ordered && $bid->visit_status === QuoteVisitStatus::Planifiee,
                 'request_reschedule' => $ordered && $bid->visit_status === QuoteVisitStatus::Planifiee,
                 'create_quote' => $ordered && $bid->visit_status === QuoteVisitStatus::Realisee && $last?->status !== QuoteVersionStatus::Brouillon,

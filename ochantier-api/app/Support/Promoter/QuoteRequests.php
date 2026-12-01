@@ -86,6 +86,11 @@ class QuoteRequests
      */
     public const DEFAULT_VAT_RATE = 18;
 
+    /**
+     * Raison affichée à l’entrepreneur qui a retiré sa proposition : le retrait est définitif pour cette demande.
+     */
+    public const WITHDRAWN_REASON = 'Vous avez retiré votre proposition : vous ne pouvez plus répondre à cette demande.';
+
     public function __construct(private OfferDraft $drafts, private DocumentStore $documents, private MediaStore $media) {}
 
     /**
@@ -207,7 +212,7 @@ class QuoteRequests
 
         if ($existing) {
             throw ValidationException::withMessages(['quote_request' => $existing->status === QuoteBidStatus::Retiree
-                ? 'Vous avez retiré votre proposition pour cette demande.'
+                ? self::WITHDRAWN_REASON
                 : 'Vous avez déjà envoyé une proposition pour cette demande.']);
         }
 

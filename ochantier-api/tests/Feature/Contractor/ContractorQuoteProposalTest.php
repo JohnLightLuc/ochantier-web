@@ -47,6 +47,7 @@ class ContractorQuoteProposalTest extends ContractorMarketTestCase
             ->assertJsonPath('data.tracking.1.state', 'current')
             ->assertJsonPath('data.mission', null)
             ->assertJsonPath('data.actions.withdraw', true)
+            ->assertJsonPath('data.withdraw_warning', 'Retirer cette proposition est définitif : vous ne pourrez plus répondre à cette demande de devis.')
             ->assertJsonPath('data.options.vat_rate', 18)
             ->json('data');
 
@@ -72,7 +73,18 @@ class ContractorQuoteProposalTest extends ContractorMarketTestCase
         $this->asContractor()->postJson("/api/v1/contractor/quote-proposals/{$proposal['id']}/withdraw")
             ->assertOk()
             ->assertJsonPath('data.status.value', 'retiree')
-            ->assertJsonPath('data.tracking.1.state', 'failed');
+            ->assertJsonPath('data.tracking.1.state', 'failed')
+            ->assertJsonPath('data.actions.withdraw', false)
+            ->assertJsonPath('data.withdraw_warning', null)
+            ->assertJsonPath('data.notice', 'Vous avez retiré cette proposition : vous ne pouvez plus répondre à cette demande. Elle reste consultable.');
+        $this->getJson("/api/v1/contractor/opportunities/quotes/{$line->id}")
+            ->assertJsonPath('data.my_response.status.value', 'retiree')
+            ->assertJsonPath('data.response.can_respond', false)
+            ->assertJsonPath('data.response.action', 'Voir ma proposition')
+            ->assertJsonPath('data.response.reason', 'Vous avez retiré votre proposition : vous ne pouvez plus répondre à cette demande.');
+        $this->propose($line->id)
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.proposal.0', 'Vous avez retiré votre proposition : vous ne pouvez plus répondre à cette demande.');
         $this->asPromoter()->getJson("/api/v1/promoter/sites/{$site['id']}/quote-request")->assertJsonPath('data.trades.0.offers', []);
 
         $notification = Notification::query()->where('recipient_id', $this->promoter->id)->where('event_code', 'quote.offer_withdrawn')->where('channel', 'in_app')->sole();
