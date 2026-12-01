@@ -162,6 +162,7 @@ export function IdentityTab(props: TabProps) {
                             ['Nationalité', w.nationality],
                             ['Téléphone principal', w.phone],
                             ['Téléphone secondaire', w.phoneSecondary],
+                            ['E-mail', w.email],
                             ['Adresse', w.address],
                             ['Quartier', w.neighborhood],
                             ['Commune', w.commune],

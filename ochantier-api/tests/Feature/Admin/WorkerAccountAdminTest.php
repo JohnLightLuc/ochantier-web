@@ -43,6 +43,7 @@ class WorkerAccountAdminTest extends CommercialTestCase
             'last_name' => 'Ouattara',
             'dial_code' => '225',
             'phone_number' => '07 08 09 10 11',
+            'email' => ' Ibrahim.Ouattara@Example.com ',
             'gender' => 'M',
             'birth_date' => '1992-03-14',
             'residence_commune_id' => $this->commune(),
@@ -95,6 +96,8 @@ class WorkerAccountAdminTest extends CommercialTestCase
 
         $worker = Worker::query()->findOrFail($id);
         $this->assertNotNull($worker->photo_media_id);
+        $this->assertSame('ibrahim.ouattara@example.com', $worker->email);
+        $this->getJson("/api/v1/admin/workers/{$id}")->assertJsonPath('data.contact.email', 'ibrahim.ouattara@example.com');
         $this->assertSame(1, AuditLog::query()->where('action', 'worker.created')->where('subject_id', $id)->count());
 
         foreach (collect($this->getJson("/api/v1/admin/workers/{$id}")->json('data.documents.slots'))->pluck('document.id')->filter() as $document) {
@@ -113,9 +116,10 @@ class WorkerAccountAdminTest extends CommercialTestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['phone_number' => 'Ce numéro est déjà inscrit sur O’CHANTIER.']);
 
-        $this->postJson('/api/v1/admin/workers', $this->form(['phone_number' => '0711111111', 'emergency_contact_phone_number' => '0711111111', 'commercial_id' => fake()->uuid(), 'secondary_trade_id' => $this->trade('macon')->id, 'first_name' => '']))
+        $this->postJson('/api/v1/admin/workers', $this->form(['phone_number' => '0711111111', 'emergency_contact_phone_number' => '0711111111', 'commercial_id' => fake()->uuid(), 'secondary_trade_id' => $this->trade('macon')->id, 'first_name' => '', 'email' => 'pas-un-email']))
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['emergency_contact_phone_number', 'commercial_id', 'secondary_trade_id', 'first_name']);
+            ->assertJsonValidationErrors(['emergency_contact_phone_number', 'commercial_id', 'secondary_trade_id', 'first_name', 'email']);
+        $this->postJson('/api/v1/admin/workers', $this->form(['phone_number' => '0733333333', 'email' => null]))->assertCreated()->assertJsonPath('data.contact.email', null);
 
         $this->withAccessToken(app(AdminSessions::class)->open(Admin::factory()->role('support')->create(), new DeviceContext('Chrome', null, 'web', null, '127.0.0.1', 'phpunit'))->accessToken)
             ->postJson('/api/v1/admin/workers', $this->form(['phone_number' => '0722222222']))
@@ -139,6 +143,7 @@ class WorkerAccountAdminTest extends CommercialTestCase
             'phone_number' => $before['contact']['phone_number'],
             'emergency_contact_phone_number' => '0102030405',
             'daily_rate' => 18000,
+            'email' => 'nouveau@example.com',
         ]))
             ->assertOk()
             ->assertJsonPath('message', 'Ouvrier mis à jour.')
@@ -147,6 +152,8 @@ class WorkerAccountAdminTest extends CommercialTestCase
 
         $audit = AuditLog::query()->where('action', 'worker.updated')->sole();
         $this->assertSame(18000, $audit->after_values['estimated_daily_rate']);
+        $this->assertSame('nouveau@example.com', $audit->after_values['email']);
+        $this->assertStringContainsString('e-mail', Notification::query()->where('recipient_id', $this->commercial->id)->where('event_code', 'worker.updated')->value('body'));
         $this->assertStringContainsString('coût journalier', Notification::query()->where('recipient_id', $this->commercial->id)->where('event_code', 'worker.updated')->value('body'));
 
         $worker->forceFill(['verification_status' => WorkerVerificationStatus::Exclu])->save();

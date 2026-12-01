@@ -96,8 +96,10 @@ class ProspectTest extends CommercialTestCase
             'secondary_trade_id' => $this->trade('carreleur')->id,
             'secondary_experience_years' => 2,
             'experiences' => ['Construction villa R+1 à Bingerville (2023)'],
+            'email' => 'Kouame.Yao@Example.com',
         ]))
             ->assertOk()
+            ->assertJsonPath('data.identity.email', 'kouame.yao@example.com')
             ->assertJsonPath('data.status.value', 'a_completer')
             ->assertJsonPath('data.identity.gender.value', 'M')
             ->assertJsonPath('data.activity.daily_rate', 15000)
@@ -115,6 +117,10 @@ class ProspectTest extends CommercialTestCase
         $this->assertSame(2, $worker->workerTrades()->count());
         $this->assertSame('+2250712345678', $worker->phone);
         $this->assertSame('+2250598765432', $worker->emergency_contact_phone);
+        $this->assertSame('kouame.yao@example.com', $worker->email);
+
+        $this->patchJson("/api/v1/commercial/prospects/{$id}", ['email' => 'pas-un-email'])->assertJsonValidationErrors(['email']);
+        $this->patchJson("/api/v1/commercial/prospects/{$id}", ['email' => null])->assertOk()->assertJsonPath('data.identity.email', null);
     }
 
     public function test_skills_of_another_trade_are_refused(): void

@@ -49,7 +49,7 @@ class WorkerFormController extends Controller
         $prefill = $application ? $this->prefill($application) : [];
 
         return $this->form('create', null, [...[
-            'commercial_id' => '', 'first_name' => '', 'last_name' => '', 'phone' => '', 'secondary_phone' => '',
+            'commercial_id' => '', 'first_name' => '', 'last_name' => '', 'phone' => '', 'secondary_phone' => '', 'email' => '',
             'gender' => '', 'birth_date' => '', 'birth_place' => '',
             'residence_commune_id' => '', 'residence_neighborhood_id' => '', 'residence_address' => '', 'residence_landmark' => '',
             'emergency_contact_name' => '', 'emergency_contact_relation' => '', 'emergency_phone' => '',
@@ -109,6 +109,7 @@ class WorkerFormController extends Controller
             'last_name' => $string($w['last_name']),
             'phone' => $phone($w['contact']),
             'secondary_phone' => $string($w['contact']['secondary_phone']),
+            'email' => $string($w['contact']['email'] ?? null),
             'gender' => $string($w['identity']['gender']['value'] ?? null),
             'birth_date' => $string($w['identity']['birth_date']),
             'birth_place' => $string($w['identity']['birth_place']),
@@ -263,6 +264,7 @@ class WorkerFormController extends Controller
             'dial_code' => $dial,
             'phone_number' => $number,
             'secondary_phone' => $value('secondary_phone'),
+            'email' => $value('email'),
             'gender' => $value('gender'),
             'birth_date' => $value('birth_date'),
             'birth_place' => $value('birth_place'),

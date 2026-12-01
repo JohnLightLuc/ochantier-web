@@ -41,6 +41,7 @@ class ProspectDetailResource extends ProspectResource
                 'gender' => $this->status($worker?->gender),
                 'birth_date' => $this->date($worker?->birth_date),
                 'birth_place' => $worker?->birth_place,
+                'email' => $worker?->email,
             ],
             'activity' => [
                 'daily_rate' => $worker?->estimated_daily_rate,

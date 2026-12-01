@@ -76,7 +76,7 @@ class WorkersTest extends TestCase
         return [
             ...$this->row(),
             'identity' => ['gender' => ['value' => 'M', 'label' => 'Homme'], 'birth_date' => '1990-05-12', 'birth_place' => 'Bouaké', 'nationality' => 'Côte d’Ivoire'],
-            'contact' => ['dial_code' => '225', 'phone_number' => '0700000099', 'phone' => '+225 07 00 00 00 99', 'secondary_phone' => null, 'emergency_contact' => ['name' => 'Marie Kouassi', 'relation' => 'Épouse', 'phone' => '+225 07 11 22 33 44']],
+            'contact' => ['dial_code' => '225', 'phone_number' => '0700000099', 'phone' => '+225 07 00 00 00 99', 'secondary_phone' => null, 'email' => 'jean.kouassi@example.com', 'emergency_contact' => ['name' => 'Marie Kouassi', 'relation' => 'Épouse', 'phone' => '+225 07 11 22 33 44']],
             'residence' => ['commune' => ['id' => 'c1', 'name' => 'Cocody'], 'neighborhood' => ['id' => 'n1', 'name' => 'Angré'], 'address' => 'Rue des Jardins', 'landmark' => null],
             'trades' => [
                 ['trade' => ['id' => 't1', 'code' => 'macon', 'label' => 'Maçon'], 'is_primary' => true, 'experience_years' => 6, 'level' => ['value' => 'confirme', 'label' => 'Confirmé']],
@@ -171,6 +171,7 @@ class WorkersTest extends TestCase
                 ->where('worker.level', 'Confirmé')
                 ->where('worker.secondaryTrades', ['Carreleur · 2 ans'])
                 ->where('worker.emergencyContact', 'Marie Kouassi · Épouse')
+                ->where('worker.email', 'jean.kouassi@example.com')
                 ->where('worker.review.canDecide', true)
                 ->where('worker.review.current.number', 1)
                 ->where('documents.0.id', self::DOCUMENT)
@@ -274,7 +275,7 @@ class WorkersTest extends TestCase
                 ->where('tradeLists.t1.skills', [['value' => 'k1', 'label' => 'Lecture de plans']]));
 
         $this->post('/ouvriers', [
-            'commercial_id' => 'cm1', 'first_name' => 'Ibrahim', 'last_name' => 'Ouattara', 'phone' => '+225 07 08 09 10 11',
+            'commercial_id' => 'cm1', 'first_name' => 'Ibrahim', 'last_name' => 'Ouattara', 'phone' => '+225 07 08 09 10 11', 'email' => 'ibrahim@example.com',
             'residence_commune_id' => 'c1', 'emergency_phone' => '01 02 03 04 05', 'trade_id' => 't1', 'experience_years' => '8',
             'secondary_trade_id' => '', 'secondary_experience_years' => '3', 'daily_rate' => '15 000', 'skill_ids' => ['k1'],
             'works_solo' => true, 'works_in_team' => false, 'accepted_offer_types' => ['ponctuelle'],
@@ -284,7 +285,7 @@ class WorkersTest extends TestCase
             ->assertSessionHas('inertia.flash_data.toast', 'Ouvrier enregistré : ajoutez les pièces manquantes pour transmettre le dossier.');
 
         Http::assertSent(fn (ClientRequest $r) => $r->method() === 'POST' && str_ends_with($r->url(), '/workers')
-            && $r['dial_code'] === '225' && $r['phone_number'] === '0708091011'
+            && $r['dial_code'] === '225' && $r['phone_number'] === '0708091011' && $r['email'] === 'ibrahim@example.com'
             && $r['emergency_contact_phone_number'] === '0102030405'
             && $r['experience_years'] === 8 && $r['daily_rate'] === 15000
             && $r['secondary_trade_id'] === null && $r['secondary_experience_years'] === null
@@ -323,6 +324,7 @@ class WorkersTest extends TestCase
                 ->where('worker.name', 'Jean Kouassi')
                 ->where('values.commercial_id', 'cm1')
                 ->where('values.phone', '+225 07 00 00 00 99')
+                ->where('values.email', 'jean.kouassi@example.com')
                 ->where('values.emergency_phone', '')
                 ->where('values.trade_id', 't1')
                 ->where('values.secondary_trade_id', 't2')

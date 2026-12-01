@@ -40,7 +40,7 @@ class ProspectDossier
      */
     public const DOSSIER_FIELDS = [
         'gender', 'birth_date', 'birth_place', 'daily_rate', 'specialty_ids', 'skill_ids', 'secondary_trade_id',
-        'secondary_experience_years', 'experiences', 'emergency_contact_name', 'emergency_contact_phone_number',
+        'secondary_experience_years', 'experiences', 'emergency_contact_name', 'emergency_contact_phone_number', 'email',
     ];
 
     /**
@@ -370,7 +370,7 @@ class ProspectDossier
         return [
             'prospect_id' => $prospect->getKey(),
             'worker' => $worker->only([
-                'reference', 'first_name', 'last_name', 'gender', 'birth_place', 'dial_code', 'phone_number',
+                'reference', 'first_name', 'last_name', 'gender', 'birth_place', 'dial_code', 'phone_number', 'email',
                 'emergency_contact_name', 'emergency_contact_dial_code', 'emergency_contact_phone_number', 'residence_commune_id', 'residence_neighborhood_id', 'estimated_daily_rate',
             ]) + ['birth_date' => $worker->birth_date?->toDateString()],
             'trades' => $worker->workerTrades->map->only(['trade_id', 'is_primary', 'years_experience', 'level'])->all(),
@@ -442,6 +442,10 @@ class ProspectDossier
 
         if (array_key_exists('emergency_contact_phone_number', $data)) {
             $attributes = [...$attributes, ...PhoneNumber::attributes($this->phone($data, 'emergency_contact_'), 'emergency_contact_')];
+        }
+
+        if (array_key_exists('email', $data)) {
+            $attributes['email'] = blank($data['email']) ? null : mb_strtolower(trim($data['email']));
         }
 
         if (array_key_exists('daily_rate', $data)) {

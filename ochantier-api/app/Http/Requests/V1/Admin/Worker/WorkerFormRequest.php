@@ -34,6 +34,7 @@ class WorkerFormRequest extends FormRequest
             'last_name' => ['required', 'string', 'max:80'],
             ...$this->phoneRules(['required']),
             'secondary_phone' => ['nullable', 'string', 'max:20'],
+            'email' => ['nullable', 'string', 'email', 'max:190'],
             'gender' => ['nullable', Rule::enum(Gender::class)],
             'birth_date' => ['nullable', 'date', 'before_or_equal:'.now()->subYears(ProspectRequest::MINIMUM_AGE)->toDateString(), 'after:1940-01-01'],
             'birth_place' => ['nullable', 'string', 'max:120'],

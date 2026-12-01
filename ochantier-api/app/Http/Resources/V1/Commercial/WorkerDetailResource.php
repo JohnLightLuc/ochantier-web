@@ -51,6 +51,7 @@ class WorkerDetailResource extends Resource
             'first_name' => $this->first_name,
             'last_name' => $this->last_name,
             ...PhoneNumber::of($this->resource)?->toArray() ?? ['dial_code' => null, 'phone_number' => null, 'phone' => null],
+            'email' => $this->email,
             'photo_url' => $this->photoMedia ? app(MediaStore::class)->temporaryUrl($this->photoMedia) : null,
             'neighborhood' => $this->residenceNeighborhood?->only(['id', 'name']),
             'identity' => [

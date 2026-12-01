@@ -51,6 +51,7 @@ class WorkerDetailResource extends Resource
             'contact' => [
                 ...(PhoneNumber::of($this->resource)?->toArray() ?? ['dial_code' => null, 'phone_number' => null, 'phone' => null]),
                 'secondary_phone' => $this->secondary_phone,
+                'email' => $this->email,
                 'emergency_contact' => [
                     'name' => $this->emergency_contact_name,
                     'relation' => $this->emergency_contact_relation,

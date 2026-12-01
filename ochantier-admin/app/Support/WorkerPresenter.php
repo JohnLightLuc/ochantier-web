@@ -107,6 +107,7 @@ class WorkerPresenter
             'nationality' => $w['identity']['nationality'],
             'phone' => $w['contact']['phone'] ?? '—',
             'phoneSecondary' => $w['contact']['secondary_phone'],
+            'email' => $w['contact']['email'] ?? null,
             'emergencyContact' => trim(implode(' · ', array_filter([$w['contact']['emergency_contact']['name'], $w['contact']['emergency_contact']['relation']]))) ?: null,
             'emergencyPhone' => $w['contact']['emergency_contact']['phone'],
             'address' => trim(implode(', ', array_filter([$w['residence']['address'], $w['residence']['landmark']]))) ?: null,

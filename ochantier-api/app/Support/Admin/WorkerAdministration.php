@@ -32,7 +32,7 @@ class WorkerAdministration
      * Champs suivis dans le journal d’audit => libellé signalé au commercial.
      */
     private const TRACKED = [
-        'first_name' => 'prénom', 'last_name' => 'nom', 'dial_code' => 'téléphone', 'phone_number' => 'téléphone', 'secondary_phone' => 'téléphone secondaire',
+        'first_name' => 'prénom', 'last_name' => 'nom', 'dial_code' => 'téléphone', 'phone_number' => 'téléphone', 'secondary_phone' => 'téléphone secondaire', 'email' => 'e-mail',
         'gender' => 'sexe', 'birth_date' => 'date de naissance', 'birth_place' => 'lieu de naissance',
         'residence_commune_id' => 'commune', 'residence_neighborhood_id' => 'quartier', 'residence_address' => 'adresse', 'residence_landmark' => 'repère',
         'emergency_contact_name' => 'contact d’urgence', 'emergency_contact_relation' => 'contact d’urgence', 'emergency_contact_dial_code' => 'contact d’urgence', 'emergency_contact_phone_number' => 'contact d’urgence',
@@ -190,6 +190,7 @@ class WorkerAdministration
             'last_name' => trim($data['last_name']),
             ...PhoneNumber::attributes(PhoneNumber::from($data['dial_code'] ?? null, $data['phone_number'] ?? null)),
             'secondary_phone' => $text('secondary_phone'),
+            'email' => ($email = $text('email')) === null ? null : mb_strtolower($email),
             'gender' => $data['gender'] ?? null,
             'birth_date' => $data['birth_date'] ?? null,
             'birth_place' => $text('birth_place'),

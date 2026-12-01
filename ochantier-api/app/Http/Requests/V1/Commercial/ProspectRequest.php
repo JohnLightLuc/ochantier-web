@@ -63,6 +63,7 @@ class ProspectRequest extends FormRequest
             'experiences' => ['sometimes', 'nullable', 'array', 'max:10'],
             'experiences.*' => ['string', 'max:200'],
             'emergency_contact_name' => ['sometimes', 'nullable', 'string', 'max:160'],
+            'email' => ['sometimes', 'nullable', 'string', 'email', 'max:190'],
             ...$this->phoneRules(['sometimes'], 'emergency_contact_'),
         ];
     }

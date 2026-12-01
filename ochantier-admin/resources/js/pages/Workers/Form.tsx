@@ -13,6 +13,7 @@ type Values = {
     last_name: string;
     phone: string;
     secondary_phone: string;
+    email: string;
     gender: string;
     birth_date: string;
     birth_place: string;
@@ -202,6 +203,7 @@ export default function WorkerForm({ mode, worker, source, values, options, neig
                         <PhoneInput label="Téléphone" value={data.phone} onChange={set('phone')} invalid={!!errors.phone} />
                     </Field>
                     {text('secondary_phone', 'Téléphone secondaire', { placeholder: 'Facultatif' })}
+                    {text('email', 'E-mail', { type: 'email', placeholder: 'Facultatif · reçoit les détails de ses missions' })}
                     {select('gender', 'Sexe', options.gender)}
                     {text('birth_date', 'Date de naissance', { type: 'date' })}
                     {text('birth_place', 'Lieu de naissance')}

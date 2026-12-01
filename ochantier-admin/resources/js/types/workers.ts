@@ -52,6 +52,7 @@ export type Worker = WorkerRow & {
     nationality: string | null;
     phone: string;
     phoneSecondary: string | null;
+    email: string | null;
     emergencyContact: string | null;
     emergencyPhone: string | null;
     address: string | null;
