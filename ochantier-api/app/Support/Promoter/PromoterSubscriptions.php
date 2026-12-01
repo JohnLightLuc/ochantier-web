@@ -44,6 +44,11 @@ class PromoterSubscriptions
 
     public const FREE_PLAN = 'solo';
 
+    /**
+     * Une seule facture par période : la formule ne change pas le jour où une période a déjà été réglée.
+     */
+    public const PAID_TODAY = 'Votre abonnement a déjà été réglé aujourd’hui : vous pourrez changer de formule dès demain.';
+
     public const GRACE_DAYS = 7;
 
     public function __construct(private MediaStore $media) {}
@@ -201,6 +206,10 @@ class PromoterSubscriptions
 
         if ($subscription?->plan_id === $plan->getKey()) {
             throw ValidationException::withMessages(['plan_code' => 'C’est déjà votre formule actuelle.']);
+        }
+
+        if ($this->paidToday($subscription)) {
+            throw ValidationException::withMessages(['plan_code' => self::PAID_TODAY]);
         }
 
         if (($seats = $this->seatsUsed($profile)) > $plan->max_users) {
@@ -456,6 +465,7 @@ class PromoterSubscriptions
     private function choice(SubscriptionPlan $plan, ?Subscription $subscription, ?SubscriptionPlan $current, int $seats): array
     {
         $tooSmall = $seats > $plan->max_users;
+        $paidToday = $this->paidToday($subscription);
 
         return match (true) {
             $plan->code === self::FREE_PLAN && $subscription === null => ['action' => null, 'button_label' => 'Formule actuelle', 'hint' => 'Gratuit · propriétaire uniquement', 'can_choose' => false],
@@ -469,10 +479,25 @@ class PromoterSubscriptions
             default => [
                 'action' => 'subscribe',
                 'button_label' => ($subscription ? 'Passer à ' : 'Souscrire à ').$plan->name.' · '.$this->money($plan->price_amount).'/mois',
-                'hint' => $tooSmall ? 'Votre équipe compte '.$seats.' utilisateurs : choisissez une formule plus grande.' : 'Paiement mensuel par Mobile Money · sans engagement',
-                'can_choose' => ! $tooSmall,
+                'hint' => match (true) {
+                    $tooSmall => 'Votre équipe compte '.$seats.' utilisateurs : choisissez une formule plus grande.',
+                    $paidToday => self::PAID_TODAY,
+                    default => 'Paiement mensuel par Mobile Money · sans engagement',
+                },
+                'can_choose' => ! $tooSmall && ! $paidToday,
             ],
         };
+    }
+
+    /**
+     * Une facture de cet abonnement couvrant une période qui commence aujourd’hui est déjà réglée.
+     */
+    private function paidToday(?Subscription $subscription): bool
+    {
+        return $subscription !== null && $subscription->invoices()
+            ->where('status', SubscriptionInvoiceStatus::Payee)
+            ->whereDate('period_start', CarbonImmutable::today())
+            ->exists();
     }
 
     /**

@@ -111,6 +111,25 @@ class SubscriptionTest extends PromoterTestCase
         $this->getJson('/api/v1/promoter/subscription')->assertJsonPath('data.seats.label', '1 / 15 utilisateurs');
     }
 
+    public function test_changing_plan_is_refused_on_the_day_a_period_was_already_paid(): void
+    {
+        $this->subscribe('equipe')->assertCreated();
+        $refusal = 'Votre abonnement a déjà été réglé aujourd’hui : vous pourrez changer de formule dès demain.';
+
+        $this->getJson('/api/v1/promoter/subscription')
+            ->assertJsonPath('data.plans.2.code', 'pro')
+            ->assertJsonPath('data.plans.2.can_choose', false)
+            ->assertJsonPath('data.plans.2.hint', $refusal);
+        $this->subscribe('pro')->assertUnprocessable()->assertJsonValidationErrors(['plan_code' => $refusal]);
+
+        $this->assertSame(1, PaymentTransaction::query()->count());
+        $this->assertSame('equipe', Subscription::query()->with('plan')->sole()->plan->code);
+
+        $this->travel(1)->days();
+        $this->actingAsPromoter($this->promoter);
+        $this->subscribe('pro')->assertCreated();
+    }
+
     public function test_cancellation_keeps_the_plan_until_the_end_of_the_paid_period(): void
     {
         $this->subscribe('equipe')->assertCreated();
