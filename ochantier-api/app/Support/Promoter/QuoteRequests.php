@@ -92,6 +92,11 @@ class QuoteRequests
      */
     public const WITHDRAWN_REASON = 'Vous avez retiré votre proposition : vous ne pouvez plus répondre à cette demande.';
 
+    /**
+     * Raison affichée à l’entrepreneur quand le promoteur a publié son offre : le devis ne peut plus changer.
+     */
+    public const QUOTE_LOCKED_REASON = 'Le promoteur a publié son offre à partir de vos devis : vous ne pouvez plus envoyer de version corrigée.';
+
     public function __construct(private OfferDraft $drafts, private DocumentStore $documents, private MediaStore $media) {}
 
     /**
@@ -606,6 +611,10 @@ class QuoteRequests
             throw ValidationException::withMessages(['quote' => 'Marquez d’abord la visite réalisée.']);
         }
 
+        if (! $this->isRevisable($bid)) {
+            throw ValidationException::withMessages(['quote' => self::QUOTE_LOCKED_REASON]);
+        }
+
         $line = $bid->quoteRequestTrade;
         $last = $line->versions()->orderByDesc('version')->first();
 
@@ -669,6 +678,10 @@ class QuoteRequests
             throw ValidationException::withMessages(['quote' => 'Cette version est déjà envoyée.']);
         }
 
+        if (! $this->isRevisable($version->quoteBid)) {
+            throw ValidationException::withMessages(['quote' => self::QUOTE_LOCKED_REASON]);
+        }
+
         $errors = [];
 
         if (($version->items ?? []) === []) {
@@ -719,6 +732,7 @@ class QuoteRequests
                 $draft['contract'] = [...($draft['contract'] ?? []), 'has_quote' => true];
                 $site->forceFill(['offer_draft' => $draft]);
                 $this->moveSite($site, SiteStatus::Brouillon, $author);
+                DB::afterCommit(fn () => $this->notifyAllReceived($request, $site));
             }
 
             DB::afterCommit(fn () => app(PromoterNotifier::class)->notify($site->promoterProfile, 'quote.sent', 'Devis reçu',
@@ -727,6 +741,32 @@ class QuoteRequests
 
             return $version->refresh();
         });
+    }
+
+    /**
+     * Le devis peut encore être rédigé ou corrigé : le chantier est en demande de devis, ou revenu au brouillon pour
+     * que le promoteur définisse son offre. Une fois l’offre publiée, elle repose sur les devis reçus, qui ne bougent
+     * plus.
+     */
+    public function isRevisable(QuoteBid $bid): bool
+    {
+        return in_array($bid->quoteRequestTrade->quoteRequest->site->status, [SiteStatus::Devis, SiteStatus::Brouillon], true);
+    }
+
+    /**
+     * « Tous vos devis sont arrivés » : le dernier corps de métier vient de recevoir son devis, le promoteur peut
+     * définir son offre financière.
+     */
+    private function notifyAllReceived(QuoteRequest $request, Site $site): void
+    {
+        $lines = $request->trades()->get();
+        $total = $this->money((int) $lines->sum('quote_total_amount'));
+        $count = $lines->count();
+
+        app(PromoterNotifier::class)->notify($site->promoterProfile, 'quote.all_received', 'Tous vos devis sont arrivés · '.$site->label,
+            ($count > 1 ? 'Les '.$count.' devis sont disponibles dans les documents du chantier (total : '.$total.').' : 'Le devis est disponible dans les documents du chantier ('.$total.').')
+            .' Définissez votre offre financière pour publier le chantier.',
+            $site, ['type' => 'site', 'id' => $site->id], $request, 'quote.all_received:'.$request->id);
     }
 
     /**

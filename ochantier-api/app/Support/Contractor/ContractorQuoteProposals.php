@@ -161,6 +161,7 @@ class ContractorQuoteProposals
         $versions = $bid->versions->sortBy('version')->values();
         $last = $versions->last();
         $sent = $versions->filter(fn (QuoteVersion $version) => $version->status !== QuoteVersionStatus::Brouillon);
+        $revisable = $ordered && $this->quotes->isRevisable($bid);
         $withdrawable = $bid->status === QuoteBidStatus::Proposee && $request->status === QuoteRequestStatus::Recherche && ! $this->quotes->isBeingOrdered($bid);
 
         return [
@@ -194,6 +195,7 @@ class ContractorQuoteProposals
                 $bid->status === QuoteBidStatus::NonRetenue => 'Le promoteur a retenu une autre proposition. Cette fiche reste consultable.',
                 $bid->status === QuoteBidStatus::Retiree => 'Vous avez retiré cette proposition : vous ne pouvez plus répondre à cette demande. Elle reste consultable.',
                 $bid->status === QuoteBidStatus::Proposee => 'Le promoteur compare les meilleures propositions de chaque métier. La mission démarre après le paiement de sa commande.',
+                $ordered && ! $revisable && $sent->isNotEmpty() => QuoteRequests::QUOTE_LOCKED_REASON,
                 $ordered && $bid->visit_confirmation === QuoteVisitConfirmation::Contestee => 'Le promoteur indique que la visite n’a pas eu lieu. Vos frais de visite sont suspendus le temps que O’CHANTIER examine la situation.',
                 $ordered && $bid->visit_status === QuoteVisitStatus::Realisee && $bid->visit_confirmation === null => 'Visite déclarée : le promoteur a jusqu’au '.$this->quotes->confirmationDeadline($bid)->format('d/m/Y').' pour la confirmer. Sans réponse, elle sera confirmée et vos frais de visite deviendront dus.',
                 default => null,
@@ -203,8 +205,8 @@ class ContractorQuoteProposals
                 'withdraw' => $withdrawable,
                 'mark_visited' => $ordered && $bid->visit_status === QuoteVisitStatus::Planifiee,
                 'request_reschedule' => $ordered && $bid->visit_status === QuoteVisitStatus::Planifiee,
-                'create_quote' => $ordered && $bid->visit_status === QuoteVisitStatus::Realisee && $last?->status !== QuoteVersionStatus::Brouillon,
-                'edit_draft_id' => $last?->status === QuoteVersionStatus::Brouillon ? $last->id : null,
+                'create_quote' => $revisable && $bid->visit_status === QuoteVisitStatus::Realisee && $last?->status !== QuoteVersionStatus::Brouillon,
+                'edit_draft_id' => $revisable && $last?->status === QuoteVersionStatus::Brouillon ? $last->id : null,
             ],
             'options' => ['slots' => QuoteRequests::SLOTS, 'durations' => QuoteRequests::DURATIONS, 'units' => ['u', 'm', 'm²', 'ml', 'm³', 'h', 'jour', 'forfait'], 'validity_days' => [15, 30, 60, 90], 'vat_rate' => QuoteRequests::DEFAULT_VAT_RATE],
         ];

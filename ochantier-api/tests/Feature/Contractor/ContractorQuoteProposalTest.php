@@ -186,6 +186,12 @@ class ContractorQuoteProposalTest extends ContractorMarketTestCase
         $this->assertSame(QuoteRequestStatus::Recu, QuoteRequest::query()->sole()->status);
         $this->assertSame(SiteStatus::Brouillon, Site::query()->whereKey($site['id'])->sole()->status);
         $this->assertTrue(Notification::query()->where('recipient_id', $this->promoter->id)->where('event_code', 'quote.sent')->exists());
+        $allReceived = fn () => Notification::query()->where('recipient_id', $this->promoter->id)->where('event_code', 'quote.all_received')->where('channel', 'in_app');
+        $notification = $allReceived()->sole();
+        $this->assertSame('Tous vos devis sont arrivés · Villa Riviera', $notification->title);
+        $this->assertStringStartsWith('Le devis est disponible dans les documents du chantier (626', $notification->body);
+        $this->assertStringEndsWith('Définissez votre offre financière pour publier le chantier.', $notification->body);
+        $this->assertEquals(['type' => 'site', 'id' => $site['id']], $notification->data['target']);
         $this->patchJson("/api/v1/contractor/quote-proposals/{$proposal}/quotes/{$version}", ['works_duration' => '12 jours'])
             ->assertUnprocessable()
             ->assertJsonPath('errors.quote.0', 'Cette version est envoyée : créez une version corrigée.');
@@ -216,6 +222,23 @@ class ContractorQuoteProposalTest extends ContractorMarketTestCase
             ->assertJsonPath('data.trades.0.quote.version', 2)
             ->assertJsonPath('data.trades.0.quote.total_amount', 530750)
             ->assertJsonCount(2, 'data.trades.0.versions');
+        $this->assertSame(1, $allReceived()->count());
+
+        $third = $this->asContractor()->postJson("/api/v1/contractor/quote-proposals/{$proposal}/quotes")->assertCreated()->json('data.version_id');
+        Site::query()->whereKey($site['id'])->update(['status' => SiteStatus::Recherche]);
+
+        $this->getJson("/api/v1/contractor/quote-proposals/{$proposal}")
+            ->assertJsonPath('data.actions.create_quote', false)
+            ->assertJsonPath('data.actions.edit_draft_id', null)
+            ->assertJsonPath('data.notice', 'Le promoteur a publié son offre à partir de vos devis : vous ne pouvez plus envoyer de version corrigée.');
+        $this->postJson("/api/v1/contractor/quote-proposals/{$proposal}/quotes/{$third}/send", ['signed' => true])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.quote.0', 'Le promoteur a publié son offre à partir de vos devis : vous ne pouvez plus envoyer de version corrigée.');
+        QuoteVersion::query()->whereKey($third)->delete();
+        $this->postJson("/api/v1/contractor/quote-proposals/{$proposal}/quotes")
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.quote.0', 'Le promoteur a publié son offre à partir de vos devis : vous ne pouvez plus envoyer de version corrigée.');
+        $this->asPromoter()->getJson("/api/v1/promoter/sites/{$site['id']}/quote-request")->assertJsonPath('data.trades.0.quote.version', 2);
     }
 
     public function test_a_refused_reschedule_keeps_the_agreed_date(): void

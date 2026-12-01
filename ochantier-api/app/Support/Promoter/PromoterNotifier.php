@@ -53,6 +53,7 @@ class PromoterNotifier
         'quote.offer_withdrawn' => ['tab' => 'offres', 'alert' => 'offres', 'ability' => 'sites.manage', 'priority' => Priority::Normale, 'sms' => false],
         'quote.visit_done' => ['tab' => 'offres', 'alert' => 'offres', 'ability' => 'sites.manage', 'priority' => Priority::Haute, 'sms' => false],
         'quote.visit_decided' => ['tab' => 'offres', 'alert' => 'offres', 'ability' => 'sites.view', 'priority' => Priority::Normale, 'sms' => false],
+        'quote.all_received' => ['tab' => 'offres', 'alert' => 'offres', 'ability' => 'sites.manage', 'priority' => Priority::Haute, 'sms' => false],
         'quote.sent' => ['tab' => 'offres', 'alert' => 'offres', 'ability' => 'sites.view', 'priority' => Priority::Normale, 'sms' => false],
         'quote.reminder' => ['tab' => 'offres', 'alert' => 'offres', 'ability' => 'sites.manage', 'priority' => Priority::Normale, 'sms' => false],
         'quote.cancelled' => ['tab' => 'offres', 'alert' => 'offres', 'ability' => 'sites.view', 'priority' => Priority::Haute, 'sms' => false],

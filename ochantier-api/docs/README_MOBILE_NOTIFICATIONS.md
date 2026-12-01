@@ -208,7 +208,7 @@ Chaque notification porte un `target` qui indique l’écran à ouvrir au tap, d
 | `replacement` | id du remplacement | — | `replacement.proposed` |
 | `transaction` | id de la transaction | — | `payment.succeeded` |
 | `payments` | `null` | `filter: "en_retard"` (retard uniquement) | `payment.due`, `payment.late`, `payment.regularisation` |
-| `site` | id du chantier | — | `site.confirmed`, `site.started`, `site.ended`, `payment.refunded`, décisions du Back office sur le chantier, l’offre et les incidents |
+| `site` | id du chantier | — | `quote.all_received` (tous les devis sont arrivés : « Définir l’offre financière »), `site.confirmed`, `site.started`, `site.ended`, `payment.refunded`, décisions du Back office sur le chantier, l’offre et les incidents |
 | `report` | id du chantier | — | `report.available` |
 | `attendance` | id du chantier | `date` (`AAAA-MM-JJ`) | `attendance.pending` (journée à valider) |
 | `subscription_invoice` | id de la facture | — | `subscription.invoice`, `subscription.reminder` |

@@ -3385,7 +3385,7 @@
                 "quotes"
               ]
             },
-            "description": "Crée le brouillon de devis : v1 vierge, ou version corrigée reprenant la dernière envoyée (la précédente reste visible par le promoteur). Un seul brouillon à la fois.\n\n**Réponse 201** : la proposition et `version_id` (brouillon créé). **422** si la visite n’est pas réalisée ou si un brouillon existe."
+            "description": "Crée le brouillon de devis : v1 vierge, ou version corrigée reprenant la dernière envoyée (la précédente reste visible par le promoteur). Un seul brouillon à la fois.\n\n**Réponse 201** : la proposition et `version_id` (brouillon créé). **422** si la visite n’est pas réalisée ou si un brouillon existe. **422** une fois que le promoteur a publié son offre à partir des devis (`errors.quote` : « Le promoteur a publié son offre à partir de vos devis : vous ne pouvez plus envoyer de version corrigée. ») ; sur la fiche, `actions.create_quote` et `actions.edit_draft_id` sont alors désactivés et `notice` reprend ce message."
           },
           "response": [
             {
@@ -3655,7 +3655,7 @@
                 "send"
               ]
             },
-            "description": "Signe et envoie la version : le PDF est ajouté aux documents du chantier, le promoteur est notifié et la version ne se modifie plus. Le premier devis de chaque métier fait avancer la demande ; quand tous sont reçus, le promoteur définit son offre financière.\n\n| Champ | Obligatoire | Description |\n|---|---|---|\n| `signed` | oui | `true` : « Je signe ce devis au nom de … ». |\n\n**422** : une erreur par ligne incomplète (`items.0`…), `works_duration` manquante, signature absente ou version déjà envoyée.\n\nHors production, l’accusé de réception du promoteur se simule avec `php artisan ochantier:simulate-quote-promoter <proposition> accuser-reception`.",
+            "description": "Signe et envoie la version : le PDF est ajouté aux documents du chantier, le promoteur est notifié et la version ne se modifie plus. Le premier devis de chaque métier fait avancer la demande ; quand tous sont reçus, le promoteur définit son offre financière.\n\n| Champ | Obligatoire | Description |\n|---|---|---|\n| `signed` | oui | `true` : « Je signe ce devis au nom de … ». |\n\n**422** : une erreur par ligne incomplète (`items.0`…), `works_duration` manquante, signature absente ou version déjà envoyée.\n\nHors production, l’accusé de réception du promoteur se simule avec `php artisan ochantier:simulate-quote-promoter <proposition> accuser-reception`. **422** une fois que le promoteur a publié son offre à partir des devis (`errors.quote` : « Le promoteur a publié son offre à partir de vos devis : vous ne pouvez plus envoyer de version corrigée. ») ; sur la fiche, `actions.create_quote` et `actions.edit_draft_id` sont alors désactivés et `notice` reprend ce message.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"signed\": true\n}",

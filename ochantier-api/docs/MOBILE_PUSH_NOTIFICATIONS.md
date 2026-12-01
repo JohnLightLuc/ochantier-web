@@ -120,6 +120,7 @@ Destinataires : le propriétaire du compte ; avec un abonnement en cours, aussi 
 | `quote.visit_done` | Visite réalisée à confirmer | `quote_request` | offres | — |
 | `quote.visit_decided` | Visite confirmée par O’CHANTIER · Visite à refaire | `quote_request` | offres | — |
 | `quote.sent` | Devis reçu | `quote_request` | offres | — |
+| `quote.all_received` | Tous vos devis sont arrivés · `<chantier>` | `site` | offres | — |
 | `quote.reminder` | Rappel · `<chantier>` | `quote_request` | offres | — |
 | `quote.cancelled` | Demande de devis annulée · `<chantier>` | `quote_request` | offres | — |
 | `payment.succeeded` | Paiement confirmé · `<montant>` | `transaction` | paiements | — |

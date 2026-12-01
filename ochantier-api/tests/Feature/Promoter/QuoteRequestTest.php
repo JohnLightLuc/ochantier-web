@@ -102,6 +102,10 @@ class QuoteRequestTest extends PromoterTestCase
 
         app(QuoteSimulator::class)->complete(QuoteRequest::query()->sole());
 
+        $notifications = fn (string $event) => Notification::query()->where('recipient_id', $this->promoter->id)->where('event_code', $event)->where('channel', 'in_app');
+        $this->assertSame(2, $notifications('quote.sent')->count());
+        $this->assertStringStartsWith('Les 2 devis sont disponibles dans les documents du chantier (total : ', $notifications('quote.all_received')->sole()->body);
+
         $detail = $this->getJson("/api/v1/promoter/sites/{$site['id']}")
             ->assertJsonPath('data.status.value', 'brouillon')
             ->assertJsonPath('data.display_status', ['value' => 'devis_recu', 'label' => 'Devis reçu · offre à définir'])
