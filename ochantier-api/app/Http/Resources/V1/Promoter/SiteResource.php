@@ -3,8 +3,6 @@
 namespace App\Http\Resources\V1\Promoter;
 
 use App\Enums\NeedStatus;
-use App\Enums\OfferStatus;
-use App\Enums\ProposalStatus;
 use App\Enums\SiteStatus;
 use App\Http\Resources\V1\Resource;
 use App\Models\Need;
@@ -63,18 +61,13 @@ class SiteResource extends Resource
             // (`Reservations::createAdditional`). Même formule que
             // `SiteDetailResource.workers_total`, pour que la liste et le
             // détail soient toujours cohérents.
-            'workers_total' => (int) $this->offers()
-                ->where('status', '!=', OfferStatus::Annulee)
-                ->with('needs')
-                ->get()
+            'workers_total' => (int) ($this->relationLoaded('activeOffers') ? $this->activeOffers : $this->activeOffers()->with('needs')->get())
                 ->sum(fn (Offer $offer) => $offer->needs
                     ->reject(fn (Need $need) => $need->status === NeedStatus::Annule)
                     ->sum('headcount')),
-            'pending_proposal' => ($proposal = $this->proposals()
-                ->whereIn('status', [ProposalStatus::AValider, ProposalStatus::Acceptee])
-                ->with(['suggestions.worker', 'suggestions.need.trade', 'offer'])
-                ->latest('published_at')
-                ->first()
+            'pending_proposal' => ($proposal = $this->relationLoaded('pendingProposals')
+                ? $this->pendingProposals->first()
+                : $this->pendingProposals()->with(['suggestions.worker', 'suggestions.need.trade', 'offer'])->first()
             ) ? $this->pendingProposal($proposal) : null,
             'status' => $this->status($this->status),
             'display_status' => $sites->displayStatus($this->resource),
@@ -83,7 +76,7 @@ class SiteResource extends Resource
                 'id' => $quote->id,
                 'reference' => $quote->reference,
                 'status' => $this->status($quote->status),
-                'action' => app(QuoteRequests::class)->action($quote),
+                'action' => app(QuoteRequests::class)->action($quote, $this->resource),
             ] : null,
             'contractor_offers' => in_array($this->status, [SiteStatus::Recherche, SiteStatus::Paiement], true) && ($action = app(ContractorOffers::class)->action($this->resource)) ? ['action' => $action] : null,
             'can_edit' => $this->status === SiteStatus::Brouillon,

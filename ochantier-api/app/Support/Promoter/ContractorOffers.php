@@ -86,6 +86,13 @@ class ContractorOffers
      */
     public function openOffer(Site $site): ?Offer
     {
+        if ($site->relationLoaded('activeOffers')) {
+            return $site->activeOffers
+                ->filter(fn (Offer $offer) => $offer->offer_type === OfferType::Contractuelle && $offer->status === OfferStatus::Publiee)
+                ->sortByDesc('published_at')
+                ->first();
+        }
+
         return $site->offers()
             ->where('offer_type', OfferType::Contractuelle->value)
             ->where('status', OfferStatus::Publiee->value)
@@ -310,10 +317,21 @@ class ContractorOffers
 
         return match (true) {
             ! $offer => null,
-            $offer->contractorBids()->where('status', ContractorBidStatus::Choisie->value)->exists() => ['value' => 'payer_acompte', 'label' => 'Payer l’acompte'],
-            $offer->contractorBids()->where('status', ContractorBidStatus::Proposee->value)->exists() => ['value' => 'choisir_entrepreneur', 'label' => 'Choisir une offre'],
+            $this->hasBid($offer, ContractorBidStatus::Choisie) => ['value' => 'payer_acompte', 'label' => 'Payer l’acompte'],
+            $this->hasBid($offer, ContractorBidStatus::Proposee) => ['value' => 'choisir_entrepreneur', 'label' => 'Choisir une offre'],
             default => null,
         };
+    }
+
+    /**
+     * L’offre a une réponse d’entrepreneur dans ce statut ; les réponses chargées d’avance (liste des chantiers) sont
+     * utilisées telles quelles.
+     */
+    public function hasBid(Offer $offer, ContractorBidStatus $status): bool
+    {
+        return $offer->relationLoaded('contractorBids')
+            ? $offer->contractorBids->contains(fn (ContractorBid $bid) => $bid->status === $status)
+            : $offer->contractorBids()->where('status', $status->value)->exists();
     }
 
     /**

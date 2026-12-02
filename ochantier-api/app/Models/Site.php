@@ -3,7 +3,10 @@
 namespace App\Models;
 
 use App\Casts\GeoPoint;
+use App\Enums\OfferStatus;
 use App\Enums\Priority;
+use App\Enums\ProposalStatus;
+use App\Enums\QuoteRequestStatus;
 use App\Enums\SiteStatus;
 use App\Enums\SiteWorkType;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -198,6 +201,36 @@ class Site extends Model
     public function proposals(): HasMany
     {
         return $this->hasMany(Proposal::class);
+    }
+
+    /**
+     * Demandes de devis non annulées, la plus récente d’abord (la première est la demande en cours).
+     *
+     * @return HasMany<QuoteRequest, $this>
+     */
+    public function openQuoteRequests(): HasMany
+    {
+        return $this->hasMany(QuoteRequest::class)->where('status', '!=', QuoteRequestStatus::Annule->value)->latest('submitted_at');
+    }
+
+    /**
+     * Offres (réservations) non annulées.
+     *
+     * @return HasMany<Offer, $this>
+     */
+    public function activeOffers(): HasMany
+    {
+        return $this->hasMany(Offer::class)->where('status', '!=', OfferStatus::Annulee->value);
+    }
+
+    /**
+     * Propositions d’équipe qui attendent le promoteur (à valider ou acceptées), la plus récente d’abord.
+     *
+     * @return HasMany<Proposal, $this>
+     */
+    public function pendingProposals(): HasMany
+    {
+        return $this->hasMany(Proposal::class)->whereIn('status', [ProposalStatus::AValider->value, ProposalStatus::Acceptee->value])->latest('published_at');
     }
 
     /**

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Promoter;
 use App\Enums\ContractPaymentMode;
 use App\Enums\DocumentAudience;
 use App\Enums\PricingVariable;
+use App\Enums\QuoteBidStatus;
 use App\Enums\SiteWorkType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\V1\Promoter\SiteRequest;
@@ -29,6 +30,25 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 class SiteController extends Controller
 {
     public const WITH = ['constructionType', 'mainImageMedia', 'commune', 'neighborhood', 'responsibleUser'];
+
+    /**
+     * Relations d’une liste de chantiers (« Mes chantiers », accueil), chargées en une fois pour tous : la carte de
+     * chaque chantier lit ses offres, sa proposition en attente, sa demande de devis et ses documents.
+     *
+     * @return array<int|string, mixed>
+     */
+    public static function listRelations(): array
+    {
+        return [
+            ...self::WITH,
+            'activeOffers.needs',
+            'activeOffers.contractorBids',
+            'pendingProposals' => fn ($query) => $query->with(['suggestions.worker', 'suggestions.need.trade', 'offer']),
+            'openQuoteRequests.trades' => fn ($query) => $query->withExists(['bids as has_proposed_bid' => fn ($bids) => $bids->where('status', QuoteBidStatus::Proposee->value)]),
+            'documents.documentType',
+            'documents.files',
+        ];
+    }
 
     public function __construct(private SiteManager $sites) {}
 
@@ -55,7 +75,7 @@ class SiteController extends Controller
         $mine = fn () => $access->scopeSites($profile->sites(), $request->user());
 
         $sites = $mine()
-            ->with(self::WITH)
+            ->with(self::listRelations())
             ->tap($search)
             ->when($filters['filter'] ?? null, fn ($query, $filter) => $this->sites->filter($query, $filter))
             ->latest('updated_at')

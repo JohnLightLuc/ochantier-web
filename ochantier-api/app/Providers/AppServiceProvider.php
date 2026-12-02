@@ -13,6 +13,7 @@ use App\Support\Promoter\PromoterAccess;
 use App\Support\Push\FcmPushGateway;
 use App\Support\Push\LogPushGateway;
 use App\Support\Push\PushGateway;
+use App\Support\RequestMemo;
 use App\Support\Sms\LogSmsGateway;
 use App\Support\Sms\OrangeSmsGateway;
 use App\Support\Sms\SmsGateway;
@@ -64,6 +65,12 @@ class AppServiceProvider extends ServiceProvider
         Builder::defaultTimePrecision(null);
 
         Relation::enforceMorphMap(self::morphMap());
+
+        // Tarifs, réglages et métiers sont lus une fois par requête : une modification vide cette mémoire.
+        foreach ([Models\PricingParameter::class, Models\Setting::class, Models\Trade::class] as $model) {
+            $model::saved(fn () => RequestMemo::flush());
+            $model::deleted(fn () => RequestMemo::flush());
+        }
 
         Auth::viaRequest('jwt', fn (Request $request) => $this->app->make(JwtAuthenticator::class)($request));
         Auth::viaRequest('jwt-admin', fn (Request $request) => $this->app->make(AdminAuthenticator::class)($request));

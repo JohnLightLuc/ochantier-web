@@ -168,7 +168,7 @@ class QuoteRequests
      */
     public function current(Site $site): ?QuoteRequest
     {
-        return $site->quoteRequests()->where('status', '!=', QuoteRequestStatus::Annule->value)->latest('submitted_at')->first();
+        return $site->relationLoaded('openQuoteRequests') ? $site->openQuoteRequests->first() : $site->openQuoteRequests()->first();
     }
 
     /**
@@ -176,7 +176,11 @@ class QuoteRequests
      */
     public function hasOrder(Site $site): bool
     {
-        return $site->quoteRequests()->whereIn('status', [QuoteRequestStatus::Commande->value, QuoteRequestStatus::Recu->value])->exists();
+        $ordered = [QuoteRequestStatus::Commande, QuoteRequestStatus::Recu];
+
+        return $site->relationLoaded('openQuoteRequests')
+            ? $site->openQuoteRequests->contains(fn (QuoteRequest $request) => in_array($request->status, $ordered, true))
+            : $site->quoteRequests()->whereIn('status', array_map(fn (QuoteRequestStatus $status) => $status->value, $ordered))->exists();
     }
 
     /**
@@ -813,13 +817,26 @@ class QuoteRequests
      *
      * @return array{value: string, label: string}|null
      */
-    public function action(QuoteRequest $request): ?array
+    public function action(QuoteRequest $request, ?Site $site = null): ?array
     {
         return match (true) {
-            $request->status === QuoteRequestStatus::Recherche && $request->trades()->whereDoesntHave('bids', fn ($query) => $query->where('status', QuoteBidStatus::Proposee->value))->doesntExist() => ['value' => 'choisir_devis', 'label' => 'Choisir les offres de devis'],
-            $request->status === QuoteRequestStatus::Recu && $request->site->status === SiteStatus::Brouillon => ['value' => 'definir_offre', 'label' => 'Définir l’offre financière'],
+            $request->status === QuoteRequestStatus::Recherche && $this->everyTradeHasOffer($request) => ['value' => 'choisir_devis', 'label' => 'Choisir les offres de devis'],
+            $request->status === QuoteRequestStatus::Recu && ($site ?? $request->site)->status === SiteStatus::Brouillon => ['value' => 'definir_offre', 'label' => 'Définir l’offre financière'],
             default => null,
         };
+    }
+
+    /**
+     * Chaque corps de métier de la demande a au moins une offre de devis en attente. Pour une liste de chantiers, les
+     * métiers sont chargés d’avance avec has_proposed_bid (voir SiteController::listRelations()).
+     */
+    private function everyTradeHasOffer(QuoteRequest $request): bool
+    {
+        if ($request->relationLoaded('trades') && $request->trades->every(fn (QuoteRequestTrade $trade) => array_key_exists('has_proposed_bid', $trade->getAttributes()))) {
+            return $request->trades->every(fn (QuoteRequestTrade $trade) => (bool) $trade->has_proposed_bid);
+        }
+
+        return $request->trades()->whereDoesntHave('bids', fn ($query) => $query->where('status', QuoteBidStatus::Proposee->value))->doesntExist();
     }
 
     /**

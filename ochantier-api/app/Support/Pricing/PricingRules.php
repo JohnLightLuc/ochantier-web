@@ -9,6 +9,7 @@ use App\Enums\WorkerVerificationStatus;
 use App\Models\PricingParameter;
 use App\Models\Setting;
 use App\Models\Trade;
+use App\Support\RequestMemo;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -34,7 +35,7 @@ class PricingRules
      */
     public function value(PricingVariable $variable): float
     {
-        return once(fn () => (float) (PricingParameter::query()
+        return RequestMemo::remember('pricing.'.$variable->value, fn () => (float) (PricingParameter::query()
             ->where('code', $variable)
             ->where('scope', PricingParameterScope::Global)
             ->where('status', ParameterStatus::Actif)
@@ -99,7 +100,7 @@ class PricingRules
      */
     public function referenceRates(): Collection
     {
-        return once(function (): Collection {
+        return RequestMemo::remember('pricing.reference_rates', function (): Collection {
             $references = (array) (Setting::query()->whereKey('pricing.reference_daily_rates')->value('value') ?? []);
             $averages = DB::table('worker_trades')
                 ->join('workers', 'workers.id', '=', 'worker_trades.worker_id')

@@ -12,6 +12,7 @@ use App\Models\Worker;
 use App\Models\WorkerTrade;
 use App\Support\Documents\DocumentStore;
 use App\Support\Pricing\PricingRules;
+use App\Support\RequestMemo;
 use Illuminate\Support\Collection;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -129,7 +130,17 @@ class OfferDraft
     {
         $ids = $site->offer_draft['contract']['quote_request']['trade_ids'] ?? [];
 
-        return $ids ? Trade::query()->whereKey($ids)->where('is_active', true)->where('accepts_quotes', true)->orderBy('sort_order')->get() : collect();
+        return $this->trades()->only($ids)->filter(fn (Trade $trade) => $trade->is_active && $trade->accepts_quotes)->sortBy('sort_order')->values();
+    }
+
+    /**
+     * Tous les métiers par identifiant, lus une fois par requête (la liste des chantiers en a besoin pour chacun).
+     *
+     * @return Collection<string, Trade>
+     */
+    private function trades(): Collection
+    {
+        return RequestMemo::remember('trades', fn () => Trade::query()->get()->keyBy('id')->toBase());
     }
 
     /**
@@ -170,7 +181,7 @@ class OfferDraft
         $byTrade = $workers->groupBy(fn (Worker $worker) => $this->primaryTradeId($worker));
         $needs = collect($draft['needs'] ?? [])->map(fn (array $need) => ['trade_id' => $need['trade_id'], 'headcount' => (int) ($need['headcount'] ?? 0), 'daily_rate' => isset($need['daily_rate']) ? (int) $need['daily_rate'] : null])->keyBy('trade_id');
         $tradeIds = $needs->keys()->concat($byTrade->keys())->filter()->unique()->values();
-        $trades = Trade::query()->whereKey($tradeIds)->get()->keyBy('id');
+        $trades = $this->trades()->only($tradeIds->all());
 
         return $tradeIds->map(function (string $tradeId) use ($needs, $byTrade, $trades, $references): array {
             $need = $needs->get($tradeId, ['headcount' => 0, 'daily_rate' => null]);

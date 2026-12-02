@@ -235,8 +235,8 @@ class SiteManager
             $site->status === SiteStatus::Devis && app(QuoteRequests::class)->current($site)?->status === QuoteRequestStatus::Commande => ['devis_commande', 'Devis commandé'],
             $site->status === SiteStatus::Brouillon && app(QuoteRequests::class)->current($site)?->status === QuoteRequestStatus::Recu => ['devis_recu', 'Devis reçu · offre à définir'],
             in_array($site->status, [SiteStatus::Recherche, SiteStatus::Paiement], true) && ($offer = app(ContractorOffers::class)->openOffer($site)) => match (true) {
-                $offer->contractorBids()->where('status', ContractorBidStatus::Choisie->value)->exists() => ['offre_choisie', 'Offre choisie · acompte à payer'],
-                $offer->contractorBids()->where('status', ContractorBidStatus::Proposee->value)->exists() => ['offres_entrepreneurs', 'Offres d’entrepreneurs reçues'],
+                app(ContractorOffers::class)->hasBid($offer, ContractorBidStatus::Choisie) => ['offre_choisie', 'Offre choisie · acompte à payer'],
+                app(ContractorOffers::class)->hasBid($offer, ContractorBidStatus::Proposee) => ['offres_entrepreneurs', 'Offres d’entrepreneurs reçues'],
                 default => ['recherche_entrepreneurs', 'Recherche d’entrepreneurs en cours'],
             },
             default => self::DISPLAY[$site->status->value],

@@ -51,7 +51,7 @@ class HomeController extends Controller
                 'subtitle' => 'Trouvez des ouvriers pour vos chantiers ici',
             ],
             'unread_notifications' => $this->notifier->unreadCount($user),
-            'sites' => SiteResource::collection((clone $sites)->with(SiteController::WITH)->latest('updated_at')->limit(3)->get()),
+            'sites' => SiteResource::collection((clone $sites)->with(SiteController::listRelations())->latest('updated_at')->limit(3)->get()),
             'sites_count' => (clone $sites)->count(),
             'top_trades' => $this->topTrades(),
             'pending_payments' => $payments ? [
