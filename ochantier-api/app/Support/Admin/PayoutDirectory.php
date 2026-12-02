@@ -15,6 +15,7 @@ use App\Models\Dispute;
 use App\Models\Worker;
 use App\Models\WorkerPayout;
 use App\Models\WorkerPayoutBatch;
+use App\Support\Pricing\PricingRules;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
@@ -31,6 +32,8 @@ class PayoutDirectory
      * Litiges qui bloquent un reversement tant qu’ils ne sont pas tranchés.
      */
     private const OPEN_DISPUTES = [DisputeStatus::Ouvert, DisputeStatus::EnInstruction, DisputeStatus::EnRecours];
+
+    public function __construct(private PricingRules $pricing) {}
 
     /**
      * Une ligne par échéance réglée et par affectation.
@@ -66,6 +69,9 @@ class PayoutDirectory
             ->select(['s.id as schedule_id', 's.reference as schedule_reference', 's.sequence', 's.period_start', 's.period_end', 'a.id as assignment_id', 'a.worker_net_daily_rate', 'm.id as mission_id', 'm.reference as mission_reference', 't.id as site_id', 't.label as site_label', 'w.id as worker_id', 'w.reference as worker_reference', 'w.first_name', 'w.last_name'])
             ->selectRaw('count(*) as days_count, min(d.work_date) as first_day, max(d.work_date) as last_day')
             ->selectRaw('coalesce(a.promoter_daily_rate, a.worker_net_daily_rate) as promoter_daily_rate')
+            ->selectRaw('coalesce(sum(d.worked_minutes), 0) as worked_minutes')
+            ->selectRaw($this->amountSql('coalesce(a.promoter_daily_rate, a.worker_net_daily_rate)').' as gross_amount')
+            ->selectRaw($this->amountSql('a.worker_net_daily_rate').' as net_amount')
             ->selectRaw("exists (select 1 from disputes x where x.status in ({$disputes}) and (x.assignment_id = a.id or (x.assignment_id is null and x.mission_id = m.id))) as has_dispute")
             ->selectRaw("bool_or(exists (select 1 from attendance_corrections c where c.work_day_id = d.id and c.status = '".AttendanceCorrectionStatus::Demandee->value."')) as has_correction")
             ->selectRaw("bool_or(exists (select 1 from attendance_anomalies n where n.work_day_id = d.id and n.status in ({$anomalies}))) as has_anomaly")
@@ -82,6 +88,15 @@ class PayoutDirectory
     }
 
     /**
+     * Montant des journées regroupées : au prorata des minutes pointées pour une mission payée à la semaine d’avance,
+     * une journée pleine par journée validée sinon.
+     */
+    private function amountSql(string $rate): string
+    {
+        return "sum(case when m.weekly_prepaid then {$this->pricing->dayAmountSql($rate, 'd.worked_minutes')} else {$rate} end)";
+    }
+
+    /**
      * Une régularisation couvre toute la mission : elle ne libère que les journées qu’aucune échéance payée ne couvre.
      */
     public static function outsidePaidWeek(string $mission, string $day): string
@@ -95,8 +110,8 @@ class PayoutDirectory
     public function payableRow(object $row): array
     {
         $days = (int) $row->days_count;
-        $gross = $days * (int) $row->promoter_daily_rate;
-        $net = $days * (int) $row->worker_net_daily_rate;
+        $gross = (int) $row->gross_amount;
+        $net = (int) $row->net_amount;
 
         return [
             'key' => $row->schedule_id.':'.$row->assignment_id,
@@ -109,6 +124,7 @@ class PayoutDirectory
             'first_day' => substr((string) $row->first_day, 0, 10),
             'last_day' => substr((string) $row->last_day, 0, 10),
             'days' => $days,
+            'worked_minutes' => (int) $row->worked_minutes,
             'gross_amount' => $gross,
             'commission_amount' => $gross - $net,
             'net_amount' => $net,

@@ -108,38 +108,6 @@ class WeeklyBudgetTest extends PromoterTestCase
     }
 
     /**
-     * Pointe et valide une journée du chantier (jour $offset depuis le démarrage). Minutes nettes par ouvrier, null
-     * pour une absence. Le pointage se fait le jour même, sauf si $validatedAt est donné (absences seulement).
-     *
-     * @param  array<string, int|null>  $minutes
-     */
-    private function workDay(int $offset, array $minutes, ?CarbonImmutable $validatedAt = null): void
-    {
-        $date = $this->startDate->addDays($offset);
-        $this->travelTo($validatedAt ?? $date->setTimeFromTimeString('08:00'));
-        $this->actingAsPromoter($this->promoter);
-        $present = array_filter($minutes, fn (?int $value) => $value !== null);
-        asort($present);
-
-        foreach (array_keys($present) as $name) {
-            $this->point($this->assignmentOf($name))->assertCreated();
-        }
-
-        foreach ($present as $name => $net) {
-            // La pause d’une heure est déduite au-delà de 4 h.
-            $this->travelTo($date->setTimeFromTimeString('08:00')->addMinutes($net + ($net > 240 ? 60 : 0)));
-            $this->actingAsPromoter($this->promoter);
-            $this->point($this->assignmentOf($name), 'depart')->assertCreated();
-        }
-
-        foreach (array_keys(array_diff_key($minutes, $present)) as $name) {
-            $this->postJson("/api/v1/promoter/sites/{$this->site->id}/attendance/absences", ['assignment_id' => $this->assignmentOf($name)->id, 'date' => $date->toDateString()])->assertOk();
-        }
-
-        $this->postJson("/api/v1/promoter/sites/{$this->site->id}/attendance/{$date->toDateString()}/validate")->assertOk();
-    }
-
-    /**
      * Échéances hebdomadaires de la mission du métier, par semaine.
      *
      * @return list<PaymentSchedule>
