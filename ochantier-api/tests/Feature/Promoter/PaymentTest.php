@@ -101,7 +101,8 @@ class PaymentTest extends PromoterTestCase
         $this->assertMatchesRegularExpression('/^REC-\d{4}-\d{6}$/', $response->json('data.receipt.number'));
         $pdf = $this->get($response->json('data.receipt.url'))->assertOk()->streamedContent();
         $this->assertStringStartsWith('%PDF-1.4', $pdf);
-        $this->assertStringContainsString('Re'.mb_convert_encoding('ç', 'Windows-1252', 'UTF-8').'u de paiement', $pdf);
+        $this->assertStringContainsString('(RE'.mb_convert_encoding('Ç', 'Windows-1252', 'UTF-8').'U)', $pdf);
+        $this->assertStringContainsString($response->json('data.receipt.number'), $pdf);
 
         $missions = Mission::query()->with(['assignments', 'paymentSchedules', 'pricingSnapshot'])->get();
         $this->assertCount(2, $missions);

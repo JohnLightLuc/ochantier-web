@@ -32,7 +32,7 @@ use App\Models\Setting;
 use App\Models\Site;
 use App\Models\User;
 use App\Support\Contractor\ContractorNotifier;
-use App\Support\Documents\SimplePdf;
+use App\Support\Documents\BrandedPdf;
 use App\Support\Media\MediaStore;
 use App\Support\Payments\GatewayResult;
 use App\Support\Payments\PaymentGateway;
@@ -1085,31 +1085,36 @@ class PromoterPayments
         $company = $user->ownedOrganizations()->value('legal_name');
         $metadata = $transaction->metadata;
 
-        $pdf = (new SimplePdf)
-            ->title('Reçu de paiement')
-            ->text('O’CHANTIER · Abidjan, Côte d’Ivoire', 10)
-            ->space()
-            ->row('Reçu n°', $number, true)
-            ->row('Date', $this->date(CarbonImmutable::now()).' · '.now()->timezone('Africa/Abidjan')->format('H:i'))
-            ->row('Payé par', trim(($company ? $company.' · ' : '').$user->first_name.' '.$user->last_name))
-            ->row('Objet', $metadata['label']);
+        $issued = CarbonImmutable::now()->timezone('Africa/Abidjan')->locale('fr');
+        $phone = PhoneNumber::of($user);
 
-        if ($site) {
-            $pdf->row('Chantier', $site->label.' ('.$site->reference.')');
-        }
-
-        $pdf->heading('Détail');
-
-        foreach ($metadata['lines'] as $line) {
-            $pdf->row($line['label'], $this->money((int) $line['amount']));
-        }
-
-        $pdf->space(4)
-            ->row('Total payé', $this->money($transaction->amount + $transaction->fees_amount), true)
-            ->space()
-            ->row('Moyen de paiement', $transaction->operator->name.' · '.$metadata['phone'])
-            ->row('Référence du paiement', $transaction->reference)
-            ->row('Référence opérateur', (string) $transaction->provider_reference);
+        $pdf = (new BrandedPdf)
+            ->header('REÇU', [
+                'N° '.$number,
+                'Date : '.$issued->translatedFormat('j M Y').' à '.$issued->format('H:i'),
+                'Statut : Payé',
+            ])
+            ->parties(
+                ['title' => 'Émetteur', 'lines' => ['O’Chantier', 'Abidjan, Côte d’Ivoire']],
+                ['title' => 'Payé par', 'lines' => array_values(array_filter([
+                    $company,
+                    trim($user->first_name.' '.$user->last_name),
+                    $phone?->formatted(),
+                    $site ? 'Chantier : '.$site->label.' ('.$site->reference.')' : null,
+                ]))],
+            )
+            ->table(
+                [['label' => 'Désignation'], ['label' => 'Montant', 'width' => 120, 'align' => 'right']],
+                array_map(fn (array $line) => [$line['label'], $this->money((int) $line['amount'])], $metadata['lines']),
+            )
+            ->totals([['Total payé', $this->money($transaction->amount + $transaction->fees_amount)]])
+            ->box('Paiement', [
+                'Objet : '.$metadata['label'],
+                'Moyen de paiement : '.$transaction->operator->name.' · '.$metadata['phone'],
+                'Référence du paiement : '.$transaction->reference,
+                $transaction->provider_reference ? 'Référence opérateur : '.$transaction->provider_reference : '',
+            ])
+            ->paragraph('Reçu émis par O’Chantier pour un paiement Mobile Money confirmé par l’opérateur.', 7.5, true);
 
         $file = $this->media->storeContent($pdf->render(), $number.'.pdf', 'application/pdf', 'recu', $user);
 

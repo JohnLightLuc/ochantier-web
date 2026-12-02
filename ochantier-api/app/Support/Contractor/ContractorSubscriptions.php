@@ -4,6 +4,7 @@ namespace App\Support\Contractor;
 
 use App\Enums\BillingPeriod;
 use App\Enums\PaymentTransactionPurpose;
+use App\Enums\PaymentTransactionStatus;
 use App\Enums\SubscriptionInvoiceStatus;
 use App\Enums\SubscriptionStatus;
 use App\Models\Contractor;
@@ -13,7 +14,7 @@ use App\Models\Subscription;
 use App\Models\SubscriptionInvoice;
 use App\Models\SubscriptionPlan;
 use App\Models\User;
-use App\Support\Documents\SimplePdf;
+use App\Support\Documents\BrandedPdf;
 use App\Support\PhoneNumber;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -324,16 +325,41 @@ class ContractorSubscriptions
      */
     public function invoicePdf(Contractor $contractor, SubscriptionInvoice $invoice): string
     {
-        return (new SimplePdf)
-            ->title('Facture '.$invoice->reference)
-            ->text('O’CHANTIER · émise le '.$invoice->created_at?->format('d/m/Y'), 10)
-            ->heading('Client')
-            ->row('Entrepreneur', $contractor->name.' ('.$contractor->reference.')')
-            ->heading('Détail')
-            ->row($invoice->label, number_format($invoice->amount, 0, ',', "\u{00A0}")."\u{00A0}FCFA")
-            ->row('Période', $invoice->period_start->format('d/m/Y').' → '.$invoice->period_end->format('d/m/Y'))
-            ->row('Statut', $invoice->status->label(), true)
-            ->text($invoice->paid_at ? 'Payée le '.$invoice->paid_at->format('d/m/Y').'.' : 'À régler avant le '.$invoice->due_date->format('d/m/Y').'.')
+        $money = fn (int $amount) => number_format($amount, 0, ',', "\u{00A0}")."\u{00A0}FCFA";
+        $date = fn ($value) => CarbonImmutable::parse($value)->locale('fr')->translatedFormat('j M Y');
+        $phone = PhoneNumber::of($contractor);
+        $payment = $invoice->paid_at ? $invoice->paymentTransactions()->where('status', PaymentTransactionStatus::Reussie)->with('operator')->latest('completed_at')->first() : null;
+
+        return (new BrandedPdf)
+            ->header('FACTURE', array_values(array_filter([
+                'N° '.$invoice->reference,
+                $invoice->created_at ? 'Émise le '.$date($invoice->created_at) : null,
+                $invoice->paid_at ? null : 'Échéance : '.$date($invoice->due_date),
+                'Statut : '.$invoice->status->label(),
+            ])))
+            ->parties(
+                ['title' => 'Émetteur', 'lines' => ['O’Chantier', 'Abidjan, Côte d’Ivoire']],
+                ['title' => 'Client', 'lines' => array_values(array_filter([
+                    $contractor->name,
+                    'Réf. '.$contractor->reference,
+                    $contractor->rccm ? 'RCCM '.$contractor->rccm : null,
+                    $contractor->address,
+                    $phone?->formatted(),
+                ]))],
+            )
+            ->table(
+                [['label' => 'Désignation'], ['label' => 'Période', 'width' => 150, 'align' => 'right'], ['label' => 'Montant', 'width' => 110, 'align' => 'right']],
+                [[$invoice->label, $invoice->period_start->format('d/m/Y').' – '.$invoice->period_end->format('d/m/Y'), $money($invoice->amount)]],
+            )
+            ->totals([[$invoice->paid_at ? 'Total payé' : 'Total à payer', $money($invoice->amount)]])
+            ->box('Paiement', $invoice->paid_at
+                ? array_values(array_filter([
+                    'Payée le '.$date($invoice->paid_at).'.',
+                    $payment?->operator ? 'Moyen de paiement : '.$payment->operator->name : null,
+                    $payment ? 'Référence du paiement : '.$payment->reference : null,
+                ]))
+                : ['À régler avant le '.$date($invoice->due_date).'.', 'Paiement par Mobile Money depuis l’application O’Chantier Pro.'])
+            ->paragraph('Facture émise par O’Chantier pour l’abonnement à l’application O’Chantier Pro.', 7.5, true)
             ->render();
     }
 
