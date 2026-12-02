@@ -36,6 +36,8 @@ class PlatformSettings
     public const FIELDS = [
         'payments.dual_validation_threshold' => ['Paiements', 'Seuil de troisième validation d’un remboursement', 'int', 1000, 1000000000, 'FCFA'],
         'payments.flexible_min_amount' => ['Paiements', 'Montant minimal d’un paiement en plusieurs fois', 'int', 1000, 100000000, 'FCFA'],
+        'payments.weekly_reminder_weekday' => ['Paiements', 'Relance quotidienne de la semaine suivante à partir du jour (1 = lundi … 7 = dimanche)', 'int', 1, 7, 'jour'],
+        'payments.weekly_grace_days' => ['Paiements', 'Pause d’un chantier dont la semaine n’est pas payée, avant son arrêt', 'int', 0, 14, 'jours'],
         'subscriptions.grace_days' => ['Abonnements', 'Délai de grâce d’une facture d’abonnement impayée (promoteurs)', 'int', 1, 60, 'jours'],
         'subscriptions.invoice_lead_days' => ['Abonnements', 'Émission de la facture de renouvellement avant l’échéance, 0 pour l’émettre à l’échéance (promoteurs)', 'int', 0, 15, 'jours'],
         'proposals.validity_hours' => ['Propositions', 'Validité d’une proposition d’équipe', 'int', 1, 720, 'h'],

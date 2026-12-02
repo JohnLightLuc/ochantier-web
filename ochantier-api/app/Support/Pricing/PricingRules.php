@@ -76,6 +76,34 @@ class PricingRules
     }
 
     /**
+     * Durée d’une journée normale (minutes) : base du paiement au prorata des heures pointées.
+     */
+    public function normalDayMinutes(): int
+    {
+        return max(1, (int) (Setting::query()->whereKey('attendance.normal_day_minutes')->value('value') ?? 480));
+    }
+
+    /**
+     * Montant d’une journée au prorata des minutes pointées, plafonné à une journée normale ; arrondi au franc.
+     */
+    public function dayAmount(int $dailyRate, ?int $workedMinutes): int
+    {
+        $normal = $this->normalDayMinutes();
+
+        return (int) round($dailyRate * min(max(0, $workedMinutes ?? 0), $normal) / $normal);
+    }
+
+    /**
+     * Même calcul que dayAmount() en SQL, sur des colonnes ou expressions de tarif et de minutes.
+     */
+    public function dayAmountSql(string $rateColumn, string $minutesColumn): string
+    {
+        $normal = $this->normalDayMinutes();
+
+        return "round(({$rateColumn}) * least(greatest(coalesce({$minutesColumn}, 0), 0), {$normal})::numeric / {$normal})";
+    }
+
+    /**
      * Frais d’encaissement de l’opérateur Mobile Money sur un montant, arrondis au franc.
      */
     public function operatorFee(int $amount, float $percent): int

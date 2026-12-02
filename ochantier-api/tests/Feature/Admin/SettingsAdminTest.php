@@ -70,6 +70,18 @@ class SettingsAdminTest extends PromoterTestCase
         $this->getJson('/api/v1/admin/settings')->assertJsonPath('data.history.0.reason', 'Contrôle renforcé');
     }
 
+    public function test_the_weekly_payment_settings_are_listed_with_the_payments(): void
+    {
+        $fields = collect($this->as($this->super)->getJson('/api/v1/admin/settings')->assertOk()->json('data.groups'))
+            ->firstWhere('title', 'Paiements')['fields'];
+        $fields = collect($fields)->keyBy('key');
+
+        $this->assertSame(2, $fields['payments.weekly_grace_days']['value']);
+        $this->assertSame(4, $fields['payments.weekly_reminder_weekday']['value']);
+
+        $this->postJson('/api/v1/admin/settings/values', ['key' => 'payments.weekly_reminder_weekday', 'value' => 8, 'reason' => 'Jour inexistant'])->assertUnprocessable()->assertJsonValidationErrors('value');
+    }
+
     public function test_values_are_validated(): void
     {
         $url = '/api/v1/admin/settings/values';

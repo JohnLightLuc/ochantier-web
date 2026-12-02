@@ -24,6 +24,7 @@ class Proposal extends Model
         'reference', 'offer_id', 'site_id', 'sequence', 'status', 'requested_count', 'proposed_count', 'is_partial',
         'daily_amount', 'days', 'total_amount', 'deposit_amount', 'published_at', 'published_by_admin_id', 'expires_at',
         'decided_at', 'decided_by_user_id', 'refusal_reason_id', 'refusal_comment', 'workers_amount', 'commission_amount',
+        'weekly_prepaid',
     ];
 
     /**
@@ -36,6 +37,7 @@ class Proposal extends Model
         return [
             'status' => ProposalStatus::class,
             'is_partial' => 'boolean',
+            'weekly_prepaid' => 'boolean',
             'published_at' => 'datetime',
             'expires_at' => 'datetime',
             'decided_at' => 'datetime',
