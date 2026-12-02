@@ -95,4 +95,27 @@ class WeeklyPrepaidPayoutTest extends PromoterTestCase
         $this->assertSame(0, $mission->paymentSchedules()->where('schedule_type', 'hebdomadaire')->where('amount_paid', 0)->where('status', '!=', 'annulee')->count());
         $this->assertSame(275400 - 41580, Refund::query()->sole()->amount);
     }
+
+    public function test_the_schedule_detail_shows_what_was_consumed_and_carried(): void
+    {
+        $this->confirmSite();
+
+        foreach (range(0, 4) as $day) {
+            $this->workDay($day, ['Kouamé Koffi' => 360, 'Touré Ali' => 360, 'Serge Aka' => 480]);
+        }
+
+        // Maçons : 51 000 × 0,75 × 5 = 191 250, + 8 % = 206 550 consommés sur 275 400 → reste 68 850.
+        $mission = $this->assignmentOf('Kouamé Koffi')->mission;
+        [$first, $second] = $mission->paymentSchedules()->orderBy('sequence')->get()->all();
+
+        $this->as($this->preparer)->getJson("/api/v1/admin/payments/schedules/{$first->id}")->assertOk()
+            ->assertJsonPath('data.mode', 'avance')
+            ->assertJsonPath('data.consumed_amount', 206550)
+            ->assertJsonPath('data.carried_amount', 0);
+        $this->getJson("/api/v1/admin/payments/schedules/{$second->id}")->assertOk()
+            ->assertJsonPath('data.mode', 'avance')
+            ->assertJsonPath('data.consumed_amount', 0)
+            ->assertJsonPath('data.carried_amount', 68850)
+            ->assertJsonPath('data.amount_due', 275400 - 68850);
+    }
 }

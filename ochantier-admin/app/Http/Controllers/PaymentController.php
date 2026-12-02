@@ -166,6 +166,10 @@ class PaymentController extends Controller
                 'commissionAmount' => $s['promoter_commission_amount'],
                 'depositDeduction' => $s['deposit_deduction_amount'],
                 'adjustmentAmount' => $s['adjustment_amount'],
+                // Semaine payée d’avance : consommé et reste reporté à la place de l’acompte déduit.
+                'mode' => $s['mode'] ?? 'acompte',
+                'consumedAmount' => $s['consumed_amount'] ?? null,
+                'carriedAmount' => $s['carried_amount'] ?? null,
                 'lastReminderAt' => $this->day($s['last_reminder_at']),
                 'days' => $s['days'],
                 'payments' => array_map(fn (array $p): array => ['id' => $p['transaction']['id'], 'reference' => $p['transaction']['reference'], 'operator' => $p['transaction']['operator'], 'amount' => $p['amount'], 'date' => $this->day($p['transaction']['completed_at'])], $s['payments']),

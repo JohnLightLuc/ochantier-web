@@ -140,6 +140,17 @@ class PaymentTest extends TestCase
             ->where('schedule.canRemind', true));
     }
 
+    public function test_a_week_paid_in_advance_shows_what_was_consumed_and_carried(): void
+    {
+        Http::fake([self::API.'/payments/schedules/'.self::SCHEDULE => Http::response(['data' => [...$this->schedule(), 'mission_id' => 'm1', 'workers_amount' => 255000, 'promoter_commission_amount' => 20400, 'deposit_deduction_amount' => 0, 'adjustment_amount' => -68850, 'mode' => 'avance', 'consumed_amount' => 0, 'carried_amount' => 68850, 'last_reminder_at' => null, 'days' => ['validated' => 0, 'pending' => 0], 'payments' => [], 'installments' => [], 'can' => ['remind' => true]]])]);
+
+        $this->get('/paiements/echeances/'.self::SCHEDULE)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('Payments/Schedule')
+            ->where('schedule.mode', 'avance')
+            ->where('schedule.consumedAmount', 0)
+            ->where('schedule.carriedAmount', 68850));
+    }
+
     public function test_exports_are_passed_through(): void
     {
         Http::fake([

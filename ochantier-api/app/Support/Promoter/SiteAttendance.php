@@ -22,6 +22,7 @@ use App\Models\User;
 use App\Models\WorkDay;
 use App\Models\WorkerTrade;
 use App\Support\Media\MediaStore;
+use App\Support\Pricing\PricingRules;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
@@ -45,7 +46,7 @@ class SiteAttendance
 
     public const ASSIGNMENT_WITH = ['worker.photoMedia', 'worker.workerTrades.trade', 'need.trade', 'replacesAssignment.worker'];
 
-    public function __construct(private MediaStore $media) {}
+    public function __construct(private MediaStore $media, private PricingRules $pricing) {}
 
     /**
      * Affectations du chantier qui couvrent la date : période prévue, pas encore arrêtées (remplacement) ni annulées.
@@ -103,7 +104,7 @@ class SiteAttendance
         $count = fn (string $state) => $rows->where('state.value', $state)->count();
         $pending = $count('non_pointe') + $count('arrive');
         $validated = $rows->isNotEmpty() && $days->count() === $rows->count() && $days->every(fn (WorkDay $day) => $day->validated_at !== null);
-        $amount = (int) $rows->where('state.value', 'termine')->sum('daily_rate');
+        $amount = (int) $rows->where('state.value', 'termine')->sum('day_amount');
         $open = $opensOn !== null && $date->greaterThanOrEqualTo($opensOn) && ! $date->isFuture();
 
         return [
@@ -154,7 +155,7 @@ class SiteAttendance
 
         $history = $days->groupBy(fn (WorkDay $day) => $day->work_date->toDateString())->map(function (Collection $items, string $date): array {
             $present = $items->where('status', '!=', WorkDayStatus::Absent)->count();
-            $amount = (int) $items->filter(fn (WorkDay $day) => $day->departure_event_id !== null)->sum(fn (WorkDay $day) => (int) $this->dailyRate($day->assignment));
+            $amount = (int) $items->filter(fn (WorkDay $day) => $day->departure_event_id !== null)->sum(fn (WorkDay $day) => $this->dayAmount($day->assignment, $day));
 
             return [
                 'date' => $date,
@@ -393,6 +394,17 @@ class SiteAttendance
     /**
      * Tarif journalier de l’ouvrier : prix promoteur, ou tarif convenu par l’entrepreneur pour son équipe.
      */
+    /**
+     * Montant d’une journée pointée : le tarif plein, ou au prorata des minutes travaillées (journée de 8 h) pour une
+     * mission payée à la semaine d’avance.
+     */
+    public function dayAmount(Assignment $assignment, WorkDay $day): int
+    {
+        $rate = (int) $this->dailyRate($assignment);
+
+        return $assignment->mission->weekly_prepaid ? $this->pricing->dayAmount($rate, $day->worked_minutes) : $rate;
+    }
+
     public function dailyRate(Assignment $assignment): ?int
     {
         return $assignment->promoter_daily_rate ?? ($assignment->salary_period?->value === 'jour' ? (int) $assignment->salary_amount : null);
@@ -511,6 +523,7 @@ class SiteAttendance
             'arrival' => $this->event($day?->arrivalEvent),
             'departure' => $this->event($day?->departureEvent),
             'worked_minutes' => $day?->worked_minutes,
+            'day_amount' => $day ? $this->dayAmount($assignment, $day) : 0,
             'anomalies' => $day ? $day->attendanceAnomalies->map(fn ($anomaly) => ['value' => $anomaly->anomaly_type->value, 'label' => $anomaly->anomaly_type->label(), 'comment' => $anomaly->comment])->values()->all() : [],
             'actions' => match ($state) {
                 'non_pointe' => ['arrivee', 'absent'],

@@ -39,7 +39,7 @@ class HomeTest extends PromoterTestCase
             ->assertJsonPath('data.sites.*.title', ['Résidence Les Palmiers'])
             ->assertJsonPath('data.sites_count', 1)
             ->assertJsonPath('data.pending_payments.count', 1)
-            ->assertJsonPath('data.pending_payments.items.0.short', 'Échéance 2/2')
+            ->assertJsonPath('data.pending_payments.items.0.short', 'Semaine 2')
             ->json('data');
 
         $this->assertEqualsCanonicalizing(['macon', 'peintre', 'electricien'], collect($home['top_trades'])->pluck('code')->all(), 'Métiers demandés, complétés par les métiers usuels.');

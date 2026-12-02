@@ -116,4 +116,53 @@ class WeeklyPrepaidPaymentTest extends PromoterTestCase
                 ->map(fn (array $week) => [$week['start']->toDateString(), $week['end']->toDateString(), $week['days']])->all(),
         );
     }
+
+    public function test_a_prepaid_week_shows_its_budget_the_carried_remainder_and_the_amount_to_pay(): void
+    {
+        $this->confirmSite();
+
+        // Du mercredi au samedi, 6 h par jour : la semaine 1 n’est pas encore close, le montant de la semaine 2 est estimé.
+        foreach (range(0, 3) as $day) {
+            $this->workDay($day, ['Kouamé Koffi' => 360, 'Touré Ali' => 360, 'Serge Aka' => 360]);
+        }
+
+        $week = fn () => collect($this->getJson('/api/v1/promoter/payments')->assertOk()->json('data'))->firstWhere('short', 'Semaine 2');
+        $row = $week();
+        $this->assertSame('Semaine 2 · Résidence Les Palmiers', $row['title']);
+        $this->assertSame(372600, $row['amount']);
+        $this->assertSame('À régler avant le lundi 14 déc.', $row['when']);
+        $this->assertSame(['number' => 2, 'budget_amount' => 372600, 'carried_amount' => 0, 'is_estimated' => true], $row['week']);
+
+        // Dimanche validé : la semaine 1 est close. Reste maçons 55 080 + peintre 19 440 = 74 520.
+        $this->workDay(4, ['Kouamé Koffi' => 480, 'Touré Ali' => 480, 'Serge Aka' => 480]);
+        $row = $week();
+        $this->assertSame(372600 - 74520, $row['amount']);
+        $this->assertSame(['number' => 2, 'budget_amount' => 372600, 'carried_amount' => 74520, 'is_estimated' => false], $row['week']);
+
+        $this->postJson('/api/v1/promoter/payments/quote', ['schedule_ids' => $row['target']['schedule_ids'], 'operator_code' => 'orange_money'])->assertOk()
+            ->assertJsonPath('data.label', 'Semaine 2 · Résidence Les Palmiers')
+            ->assertJsonPath('data.lines.*.label', [
+                'Coût des ouvriers · semaine 2 (5 jours, du 14 déc. au 18 déc.)',
+                'Commission O’CHANTIER 8 %',
+                'Reste de la semaine précédente',
+                'Montant à régler',
+                'Frais opérateur Orange Money 1,5 %',
+            ])
+            ->assertJsonPath('data.lines.0.amount', 345000)
+            ->assertJsonPath('data.lines.1.amount', 27600)
+            ->assertJsonPath('data.lines.2.amount', -74520)
+            ->assertJsonPath('data.lines.3.amount', 298080);
+    }
+
+    public function test_the_day_amount_of_a_prepaid_mission_follows_the_hours_pointed(): void
+    {
+        $this->confirmSite();
+        $this->workDay(0, ['Kouamé Koffi' => 240, 'Touré Ali' => 480, 'Serge Aka' => null]);
+
+        // Kouamé 4 h : 12 500 ; Touré 8 h : 26 000.
+        $this->getJson("/api/v1/promoter/sites/{$this->site->id}/attendance?date={$this->startDate->toDateString()}")->assertOk()
+            ->assertJsonPath('data.amount', 38500);
+        $this->getJson("/api/v1/promoter/sites/{$this->site->id}/attendance/history")->assertOk()
+            ->assertJsonPath('data.0.amount', 38500);
+    }
 }

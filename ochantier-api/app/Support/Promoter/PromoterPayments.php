@@ -971,16 +971,24 @@ class PromoterPayments
             'proposal' => null,
             'schedules' => $schedules,
             'lines' => [
-                ...$schedules->contains('schedule_type', PaymentScheduleType::Regularisation) ? [
-                    ['label' => 'Écart entre le coût réel et ce qui a été réglé', 'amount' => (int) $schedules->sum('amount_due')],
-                ] : [
-                    ['label' => 'Coût des ouvriers', 'amount' => (int) $schedules->sum('workers_amount')],
-                    ['label' => 'Commission O’CHANTIER '.$this->percent($this->pricing->value(PricingVariable::Y)), 'amount' => (int) $schedules->sum('promoter_commission_amount')],
-                    ['label' => 'Part de l’acompte déduite', 'amount' => -(int) $schedules->sum('deposit_deduction_amount')],
-                ],
+                ...match (true) {
+                    $schedules->contains('schedule_type', PaymentScheduleType::Regularisation) => [
+                        ['label' => 'Écart entre le coût réel et ce qui a été réglé', 'amount' => (int) $schedules->sum('amount_due')],
+                    ],
+                    $row['week'] !== null => array_values(array_filter([
+                        ['label' => 'Coût des ouvriers · semaine '.$first->sequence.' ('.$this->weekSpan($first).')', 'amount' => (int) $schedules->sum('workers_amount')],
+                        ['label' => 'Commission O’CHANTIER '.$this->percent((float) $first->mission->pricingSnapshot->y_rate), 'amount' => (int) $schedules->sum('promoter_commission_amount')],
+                        $row['week']['carried_amount'] !== 0 ? ['label' => 'Reste de la semaine précédente', 'amount' => -$row['week']['carried_amount']] : null,
+                    ])),
+                    default => [
+                        ['label' => 'Coût des ouvriers', 'amount' => (int) $schedules->sum('workers_amount')],
+                        ['label' => 'Commission O’CHANTIER '.$this->percent($this->pricing->value(PricingVariable::Y)), 'amount' => (int) $schedules->sum('promoter_commission_amount')],
+                        ['label' => 'Part de l’acompte déduite', 'amount' => -(int) $schedules->sum('deposit_deduction_amount')],
+                    ],
+                },
                 ['label' => 'Montant à régler', 'amount' => (int) $schedules->sum(fn (PaymentSchedule $schedule) => $schedule->amount_due - $schedule->amount_paid)],
             ],
-            'done_text' => $row['short'].' du '.$this->date(CarbonImmutable::parse($first->due_date)).' réglée.',
+            'done_text' => $row['week'] !== null ? $row['short'].' réglée : l’équipe continue.' : $row['short'].' du '.$this->date(CarbonImmutable::parse($first->due_date)).' réglée.',
         ];
     }
 
@@ -1063,9 +1071,11 @@ class PromoterPayments
         $deposit = $first->schedule_type === PaymentScheduleType::Acompte;
         $count = PaymentSchedule::query()->where('mission_id', $first->mission_id)->where('schedule_type', $first->schedule_type)->count();
         $regularisation = $first->schedule_type === PaymentScheduleType::Regularisation;
+        $prepaid = $first->schedule_type === PaymentScheduleType::Hebdomadaire && $first->mission->weekly_prepaid;
         $short = match (true) {
             $deposit => 'Acompte ('.$this->percent($this->pricing->value(PricingVariable::X)).')',
             $regularisation => 'Régularisation de fin de mission',
+            $prepaid => 'Semaine '.$first->sequence,
             default => 'Échéance '.$first->sequence.'/'.$count,
         };
 
@@ -1099,13 +1109,42 @@ class PromoterPayments
             'when' => match ($state) {
                 'effectue', 'finalise' => 'Payé le '.$this->date(CarbonImmutable::parse($transaction?->completed_at ?? now())),
                 'en_retard' => 'En retard · échéance du '.$this->date($due),
-                default => $due ? 'Échéance du '.$this->date($due) : null,
+                default => match (true) {
+                    $prepaid && $due !== null => 'À régler avant le '.$due->addDay()->locale('fr')->translatedFormat('l j M'),
+                    $due !== null => 'Échéance du '.$this->date($due),
+                    default => null,
+                },
             },
+            'week' => $prepaid ? $this->week($group, $first->sequence, $paid) : null,
             'paid_at' => $transaction?->completed_at?->toIso8601String(),
             'method' => $transaction?->operator?->name,
             'transaction_reference' => $transaction?->reference,
             'receipt' => $receipt ? ['number' => $receipt->number, 'url' => $receipt->mediaFile ? $this->media->temporaryUrl($receipt->mediaFile) : null] : null,
             'can_pay' => ! $paid,
+        ];
+    }
+
+    /**
+     * Semaine payée d’avance : budget (ouvriers et commission), reste de la semaine précédente déduit, et montant
+     * estimé tant que la semaine précédente n’est pas close (son reste peut encore changer).
+     *
+     * @param  Collection<int, PaymentSchedule>  $group
+     * @return array{number: int, budget_amount: int, carried_amount: int, is_estimated: bool}
+     */
+    private function week(Collection $group, int $number, bool $paid): array
+    {
+        $budget = app(WeeklyBudget::class);
+        $estimated = ! $paid && $number > 1 && $group->contains(function (PaymentSchedule $schedule) use ($budget): bool {
+            $previous = PaymentSchedule::query()->where('mission_id', $schedule->mission_id)->where('schedule_type', PaymentScheduleType::Hebdomadaire)->where('sequence', $schedule->sequence - 1)->first();
+
+            return $previous !== null && ! $budget->isClosed($previous);
+        });
+
+        return [
+            'number' => $number,
+            'budget_amount' => (int) $group->sum(fn (PaymentSchedule $schedule) => $schedule->workers_amount + $schedule->promoter_commission_amount),
+            'carried_amount' => -(int) $group->sum('adjustment_amount'),
+            'is_estimated' => $estimated,
         ];
     }
 
@@ -1340,6 +1379,18 @@ class PromoterPayments
     private function keys(Collection $schedules): array
     {
         return $schedules->map(fn (PaymentSchedule $schedule) => $schedule->getKey())->values()->all();
+    }
+
+    /**
+     * « 5 jours, du 14 déc. au 18 déc. »
+     */
+    private function weekSpan(PaymentSchedule $schedule): string
+    {
+        $start = CarbonImmutable::parse($schedule->period_start);
+        $end = CarbonImmutable::parse($schedule->period_end);
+        $days = (int) $start->diffInDays($end) + 1;
+
+        return $days.' jour'.($days > 1 ? 's' : '').', du '.$this->shortDate($start).' au '.$this->shortDate($end);
     }
 
     private function shortDate(CarbonImmutable $date): string
