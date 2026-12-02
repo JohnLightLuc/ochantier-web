@@ -643,6 +643,11 @@ class PromoterPayments
                 }
             }
 
+            // Semaines payées d’avance : le reste des semaines closes se reporte sur celles qui restent à payer.
+            foreach ($schedules->pluck('mission')->filter()->unique('id') as $mission) {
+                app(WeeklyBudget::class)->refresh($mission);
+            }
+
             $transaction->forceFill([
                 'status' => PaymentTransactionStatus::Reussie,
                 'provider_reference' => $result->providerReference ?? $transaction->provider_reference,

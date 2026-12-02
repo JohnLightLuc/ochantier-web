@@ -371,6 +371,7 @@ class SiteAttendance
             foreach ($assignments->pluck('mission')->unique('id') as $mission) {
                 /** @var Mission $mission */
                 $this->refreshProgress($mission);
+                app(WeeklyBudget::class)->refresh($mission);
             }
         });
 

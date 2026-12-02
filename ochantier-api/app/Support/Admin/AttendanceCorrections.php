@@ -11,6 +11,7 @@ use App\Models\Mission;
 use App\Models\PaymentSchedule;
 use App\Models\WorkDay;
 use App\Support\Promoter\SiteAttendance;
+use App\Support\Promoter\WeeklyBudget;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -130,7 +131,9 @@ class AttendanceCorrections
         DB::transaction(function () use ($correction, $day, $admin): void {
             $day->update($correction->new_values);
             $correction->update(['status' => AttendanceCorrectionStatus::Approuvee, 'decided_by_admin_id' => $admin->getKey(), 'decided_at' => now()]);
-            $this->attendance->refreshProgress(Mission::query()->findOrFail($day->mission_id));
+            $mission = Mission::query()->findOrFail($day->mission_id);
+            $this->attendance->refreshProgress($mission);
+            app(WeeklyBudget::class)->refresh($mission);
         });
 
         AdminAudit::record($admin, 'attendance', 'attendance.correction_approved', $request, $correction, $correction->old_values, $correction->new_values);

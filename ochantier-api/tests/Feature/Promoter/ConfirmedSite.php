@@ -63,7 +63,7 @@ trait ConfirmedSite
             'address' => 'Angré, Abidjan',
             'location' => ['latitude' => 5.37214, 'longitude' => -3.95823],
             'planned_start_date' => now()->addDays(5)->toDateString(),
-            'planned_end_date' => now()->addDays(14)->toDateString(),
+            'planned_end_date' => now()->addDays(4 + $this->siteDays())->toDateString(),
         ])->assertOk();
         $this->putJson("/api/v1/promoter/sites/{$site['id']}/offer", ['type' => 'journaliere', 'needs' => [
             ['trade_id' => $this->trade('macon')->id, 'headcount' => 2, 'daily_rate' => 25000],
@@ -73,6 +73,14 @@ trait ConfirmedSite
 
         $this->site = Site::query()->findOrFail($site['id']);
         $this->startDate = CarbonImmutable::today()->addDays(5);
+    }
+
+    /**
+     * Durée du chantier en jours (10 par défaut).
+     */
+    protected function siteDays(): int
+    {
+        return 10;
     }
 
     /**
