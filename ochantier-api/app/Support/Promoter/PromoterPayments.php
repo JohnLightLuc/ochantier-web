@@ -39,6 +39,7 @@ use App\Support\Payments\PaymentGateway;
 use App\Support\Payments\PaymentHolds;
 use App\Support\PhoneNumber;
 use App\Support\Pricing\PricingRules;
+use App\Support\Pricing\WeeklyPeriods;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -148,6 +149,10 @@ class PromoterPayments
 
         if (! in_array($payable['kind'], ['acompte', 'echeance'], true)) {
             throw ValidationException::withMessages(['installments' => 'Seuls un acompte ou des échéances peuvent être réglés en plusieurs fois.']);
+        }
+
+        if ($payable['proposal']?->weekly_prepaid || collect($payable['schedules'] ?? [])->contains(fn (PaymentSchedule $schedule) => $schedule->mission?->weekly_prepaid)) {
+            throw ValidationException::withMessages(['installments' => 'Une semaine payée d’avance se règle en une fois.']);
         }
 
         if (! $this->subscriptions->allowsFlexiblePayment($profile)) {
@@ -883,6 +888,28 @@ class PromoterPayments
 
         $count = $proposal->proposed_count;
 
+        if ($proposal->weekly_prepaid) {
+            $week = app(WeeklyPeriods::class)->first(CarbonImmutable::parse($proposal->offer->start_date), CarbonImmutable::parse($proposal->offer->end_date ?? $proposal->offer->start_date));
+            $workers = $proposal->daily_amount * $week['days'];
+
+            return [
+                'kind' => 'acompte',
+                'label' => 'Semaine 1 · '.$proposal->site->label,
+                'amount' => $proposal->deposit_amount,
+                'site' => $proposal->site,
+                'proposal' => $proposal,
+                'schedules' => collect(),
+                'lines' => [
+                    ...($proposal->is_partial ? [['label' => 'Ouvriers trouvés · '.$count.' sur '.$proposal->requested_count.' demandés', 'amount' => 0]] : []),
+                    ['label' => 'Coût journalier des ouvriers · '.$count.' ouvrier'.($count > 1 ? 's' : ''), 'amount' => $proposal->daily_amount],
+                    ['label' => 'Coût des ouvriers · semaine 1 ('.$week['days'].' jour'.($week['days'] > 1 ? 's' : '').', du '.$this->shortDate($week['start']).' au '.$this->shortDate($week['end']).')', 'amount' => $workers],
+                    ['label' => 'Commission O’CHANTIER '.$this->percent($this->pricing->value(PricingVariable::Y)), 'amount' => $proposal->deposit_amount - $workers],
+                    ['label' => 'Semaine 1 à régler', 'amount' => $proposal->deposit_amount],
+                ],
+                'done_text' => 'Équipe confirmée. Démarrage prévu le '.$this->date(CarbonImmutable::parse($proposal->offer->start_date)).'.',
+            ];
+        }
+
         return [
             'kind' => 'acompte',
             'label' => 'Acompte '.$this->percent($this->pricing->value(PricingVariable::X)).' · '.$proposal->site->label,
@@ -961,8 +988,8 @@ class PromoterPayments
             'key' => 'proposal:'.$proposal->id,
             'target' => ['proposal_id' => $proposal->id],
             'kind' => ['value' => 'acompte', 'label' => 'Acompte'],
-            'short' => 'Acompte ('.$this->percent($this->pricing->value(PricingVariable::X)).')',
-            'title' => 'Acompte · '.$proposal->site->label,
+            'short' => $proposal->weekly_prepaid ? 'Semaine 1' : 'Acompte ('.$this->percent($this->pricing->value(PricingVariable::X)).')',
+            'title' => ($proposal->weekly_prepaid ? 'Semaine 1 · ' : 'Acompte · ').$proposal->site->label,
             'site' => ['id' => $proposal->site->id, 'title' => $proposal->site->label],
             'reservation_id' => $proposal->offer_id,
             'who' => $count.' ouvrier'.($count > 1 ? 's' : ''),
@@ -1306,6 +1333,11 @@ class PromoterPayments
     private function keys(Collection $schedules): array
     {
         return $schedules->map(fn (PaymentSchedule $schedule) => $schedule->getKey())->values()->all();
+    }
+
+    private function shortDate(CarbonImmutable $date): string
+    {
+        return $date->locale('fr')->translatedFormat('j M');
     }
 
     private function date(CarbonImmutable $date): string

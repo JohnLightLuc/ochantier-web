@@ -24,6 +24,8 @@ class FlexiblePaymentTest extends PromoterTestCase
     {
         parent::setUp();
 
+        // Le paiement en plusieurs fois ne reste ouvert qu’aux propositions à l’acompte (avant le paiement à la semaine).
+        config(['services.payments.weekly_prepaid' => false]);
         $this->proposal = $this->acceptProposal();
     }
 

@@ -22,6 +22,7 @@ use App\Models\Proposal;
 use App\Models\Suggestion;
 use App\Models\User;
 use App\Support\Pricing\PricingRules;
+use App\Support\Pricing\WeeklyPeriods;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -48,7 +49,7 @@ class MissionPlanner
             /** @var Need $need */
             $need = $suggestions->first()->need;
             $snapshot = $this->snapshot($need, $suggestions, $author);
-            $mission = $this->mission($need, $snapshot, $author);
+            $mission = $this->mission($need, $snapshot, $author, $proposal->weekly_prepaid);
             $this->assign($mission, $need, $suggestions, $snapshot);
             $deposits->push($this->schedule($mission, $snapshot));
 
@@ -103,7 +104,7 @@ class MissionPlanner
         ]);
     }
 
-    private function mission(Need $need, PricingSnapshot $snapshot, User $author): Mission
+    private function mission(Need $need, PricingSnapshot $snapshot, User $author, bool $weeklyPrepaid): Mission
     {
         $mission = $need->missions()->create([
             'reference' => sprintf('MI-%s-%04d', now()->format('Y'), DB::scalar("SELECT nextval('mission_reference_seq')")),
@@ -115,6 +116,7 @@ class MissionPlanner
             'planned_days' => $need->duration_days,
             'deposit_paid_at' => now(),
             'confirmed_at' => now(),
+            'weekly_prepaid' => $weeklyPrepaid,
         ]);
         $mission->statusHistories()->create(['from_status' => null, 'to_status' => MissionStatus::Confirmee->value, 'reason' => 'Acompte payé', 'actor_type' => $author->getMorphClass(), 'actor_id' => $author->getKey()]);
 
@@ -156,6 +158,10 @@ class MissionPlanner
      */
     private function schedule(Mission $mission, PricingSnapshot $snapshot): PaymentSchedule
     {
+        if ($mission->weekly_prepaid) {
+            return $this->weeklySchedule($mission, $snapshot);
+        }
+
         $deposit = $mission->paymentSchedules()->create([
             'reference' => $this->reference(),
             'schedule_type' => PaymentScheduleType::Acompte,
@@ -205,6 +211,51 @@ class MissionPlanner
         }
 
         return $deposit;
+    }
+
+    /**
+     * Échéancier payé d’avance : une échéance par semaine calendaire (lundi → dimanche). La semaine 1, exigible tout
+     * de suite, est réglée par le paiement en cours ; chaque suivante est due la veille de son lundi. Pas d’acompte :
+     * le reste non consommé d’une semaine sera déduit de la suivante.
+     */
+    private function weeklySchedule(Mission $mission, PricingSnapshot $snapshot): PaymentSchedule
+    {
+        $weeks = app(WeeklyPeriods::class)->split(CarbonImmutable::parse($mission->planned_start_date), CarbonImmutable::parse($mission->planned_end_date));
+        $daily = (int) collect($snapshot->lines)->sum('promoter_daily_rate');
+        $workersPlanned = 0;
+        $commissionPlanned = 0;
+        $first = null;
+
+        foreach ($weeks as $index => $week) {
+            $sequence = $index + 1;
+            $last = $sequence === count($weeks);
+            $workers = $last ? $snapshot->workers_base_amount - $workersPlanned : $daily * $week['days'];
+            $commission = $last ? $snapshot->promoter_commission_amount - $commissionPlanned : $this->pricing->commission($workers);
+            $workersPlanned += $workers;
+            $commissionPlanned += $commission;
+
+            $schedule = $mission->paymentSchedules()->create([
+                'reference' => $this->reference(),
+                'schedule_type' => PaymentScheduleType::Hebdomadaire,
+                'sequence' => $sequence,
+                'period_start' => $week['start']->toDateString(),
+                'period_end' => $week['end']->toDateString(),
+                'workers_amount' => $workers,
+                'promoter_commission_amount' => $commission,
+                'deposit_deduction_amount' => 0,
+                'amount_due' => $workers + $commission,
+                'due_date' => $sequence === 1 ? now()->toDateString() : $week['start']->subDay()->toDateString(),
+                'status' => $sequence === 1 ? PaymentScheduleStatus::Exigible : PaymentScheduleStatus::Prevue,
+                'pricing_snapshot_id' => $snapshot->getKey(),
+                'calculation_details' => ['mode' => 'avance', 'days' => $week['days'], 'daily_workers_amount' => $daily, 'weeks' => count($weeks)],
+            ]);
+            $first ??= $schedule;
+        }
+
+        // Le premier paiement est la semaine 1, pas un acompte X.
+        $snapshot->forceFill(['deposit_amount' => $first->amount_due, 'balance_amount' => $snapshot->total_promoter_amount - $first->amount_due])->save();
+
+        return $first;
     }
 
     /**

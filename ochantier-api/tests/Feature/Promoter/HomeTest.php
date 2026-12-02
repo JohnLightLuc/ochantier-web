@@ -5,6 +5,7 @@ namespace Tests\Feature\Promoter;
 use App\Enums\OrganizationMemberStatus;
 use App\Enums\OrganizationRole;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 
 class HomeTest extends PromoterTestCase
 {
@@ -24,6 +25,9 @@ class HomeTest extends PromoterTestCase
 
     public function test_the_home_gathers_sites_trades_payments_and_unread_notifications(): void
     {
+        // Vendredi 4 décembre 2026 : chantier du mercredi 9 au vendredi 18, semaine 1 payée, semaine 2 à venir.
+        $this->travelTo(CarbonImmutable::parse('2026-12-04 09:00'));
+        $this->actingAsPromoter($this->promoter);
         $this->promoter->update(['first_name' => 'Adama']);
         $this->confirmSite();
         $this->postJson('/api/v1/promoter/sites', ['title' => 'Brouillon'])->assertCreated();
@@ -34,8 +38,8 @@ class HomeTest extends PromoterTestCase
             ->assertJsonPath('data.unread_notifications', 3)
             ->assertJsonPath('data.sites.*.title', ['Résidence Les Palmiers'])
             ->assertJsonPath('data.sites_count', 1)
-            ->assertJsonPath('data.pending_payments.count', 2)
-            ->assertJsonPath('data.pending_payments.items.0.short', 'Échéance 1/2')
+            ->assertJsonPath('data.pending_payments.count', 1)
+            ->assertJsonPath('data.pending_payments.items.0.short', 'Échéance 2/2')
             ->json('data');
 
         $this->assertEqualsCanonicalizing(['macon', 'peintre', 'electricien'], collect($home['top_trades'])->pluck('code')->all(), 'Métiers demandés, complétés par les métiers usuels.');

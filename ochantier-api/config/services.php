@@ -89,6 +89,8 @@ return [
     // Encaissement Mobile Money : « simulation » hors production, « jeko » pour encaisser réellement par Jèko.
     'payments' => [
         'driver' => env('PAYMENT_DRIVER', 'simulation'),
+        // Offres journalières payées à la semaine, d’avance (semaine 1 à la place de l’acompte X). false : ancien acompte.
+        'weekly_prepaid' => (bool) env('PAYMENT_WEEKLY_PREPAID', true),
         // Secret de signature des webhooks du prestataire simulé (tests et recette) ; vide : webhooks simulés refusés.
         'simulation_webhook_secret' => env('PAYMENT_SIMULATION_WEBHOOK_SECRET'),
         // Jèko (API partenaire). Pas de bac à sable : en recette, utiliser un magasin de test et de petits montants.
