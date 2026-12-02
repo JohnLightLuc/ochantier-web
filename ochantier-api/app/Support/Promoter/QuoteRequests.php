@@ -22,8 +22,8 @@ use App\Models\Setting;
 use App\Models\Site;
 use App\Models\User;
 use App\Support\Contractor\ContractorNotifier;
+use App\Support\Documents\BrandedPdf;
 use App\Support\Documents\DocumentStore;
-use App\Support\Documents\SimplePdf;
 use App\Support\Media\MediaStore;
 use App\Support\Payments\PaymentHolds;
 use App\Support\PhoneNumber;
@@ -1052,45 +1052,47 @@ class QuoteRequests
     {
         $contractor = $bid->contractor;
         $name = $contractor?->name ?? trim($bid->worker->first_name.' '.$bid->worker->last_name);
-        $issued = $version->sent_at ?? now();
-        $pdf = (new SimplePdf)
-            ->title('Devis n° '.$version->number.' · version '.$version->version)
-            ->text('O’CHANTIER · établi le '.$issued->format('d/m/Y').' · valable '.$version->validity_days.' jours', 10)
-            ->heading('Professionnel')
-            ->row('Nom', $name);
+        $issued = CarbonImmutable::parse($version->sent_at ?? now())->locale('fr');
+        $phone = $contractor ? PhoneNumber::of($contractor) : ($bid->worker ? PhoneNumber::of($bid->worker) : null);
+        $vat = rtrim(rtrim(number_format((float) $version->vat_rate, 2, ',', ''), '0'), ',');
 
-        if ($contractor) {
-            $pdf->row('Type', $contractor->kind->label().($contractor->rccm ? ' · RCCM '.$contractor->rccm : ''));
-
-            if ($phone = PhoneNumber::of($contractor)) {
-                $pdf->row('Téléphone', $phone->formatted());
-            }
-        }
-
-        $pdf->row('Métier', $line->trade->label)
-            ->row('Date de visite', ($bid->visited_at ?? $bid->visit_date)->format('d/m/Y'))
-            ->heading('Chantier')
-            ->row('Nom', $site->label.' ('.$site->reference.')')
-            ->row('Localisation', (string) $site->address)
-            ->heading('Détail du devis');
-
-        foreach ($version->items as $item) {
-            $pdf->row($item['designation'].' · '.$item['quantity'].' '.($item['unit'] ?? 'u').' × '.$this->money($item['unit_price']), $this->money($item['total']));
-        }
-
-        $pdf->space(4)->row('Total HT', $this->money($version->total_ht));
-
-        if ($version->vat_applied) {
-            $pdf->row('TVA '.rtrim(rtrim(number_format($version->vat_rate, 2, ',', ''), '0'), ',').' %', $this->money($version->vat_amount));
-        }
-
-        $pdf->row($version->vat_applied ? 'Total TTC' : 'Montant total', $this->money($version->total_ttc), true)
-            ->space()
-            ->text('Durée des travaux : '.$version->works_duration)
-            ->text((string) $version->conditions)
-            ->text($version->observations ? 'Observations : '.$version->observations : '')
-            ->space()
-            ->text('Signé électroniquement par '.$name.' le '.$issued->format('d/m/Y à H:i').'.');
+        $pdf = (new BrandedPdf)
+            ->header('DEVIS', [
+                'N° '.$version->number.' — version '.$version->version,
+                'Date : '.$issued->translatedFormat('j M Y'),
+                'Validité : '.$version->validity_days.' jours',
+                'Statut : '.$version->status->label(),
+            ])
+            ->parties(
+                ['title' => 'Professionnel', 'lines' => array_values(array_filter([
+                    $name,
+                    $contractor ? $contractor->kind->label().($contractor->rccm ? ' · RCCM '.$contractor->rccm : '') : null,
+                    $contractor?->address,
+                    $contractor ? collect([$contractor->commune?->name, $contractor->city?->name])->filter()->implode(', ') : null,
+                    $phone?->formatted(),
+                ]))],
+                ['title' => 'Chantier', 'lines' => array_values(array_filter([
+                    $site->label,
+                    'Réf. '.$site->reference,
+                    'Métier : '.$line->trade->label,
+                    (string) $site->address,
+                    ($visit = $bid->visited_at ?? $bid->visit_date) ? 'Visite du '.CarbonImmutable::parse($visit)->locale('fr')->translatedFormat('j M Y') : null,
+                ]))],
+            )
+            ->table(
+                [['label' => 'Désignation'], ['label' => 'Qté', 'width' => 60, 'align' => 'right'], ['label' => 'P.U.', 'width' => 95, 'align' => 'right'], ['label' => 'Total', 'width' => 100, 'align' => 'right']],
+                array_map(fn (array $item) => [$item['designation'], $item['quantity'].' '.($item['unit'] ?? 'u'), $this->money($item['unit_price']), $this->money($item['total'])], $version->items),
+            )
+            ->totals($version->vat_applied
+                ? [['Total HT', $this->money($version->total_ht)], ['TVA '.$vat.' %', $this->money($version->vat_amount)], ['Total TTC', $this->money($version->total_ttc)]]
+                : [['Montant total', $this->money($version->total_ttc)]])
+            ->box('Durée et conditions', [
+                'Durée des travaux : '.$version->works_duration,
+                (string) $version->conditions,
+                $version->observations ? 'Observations : '.$version->observations : '',
+            ])
+            ->paragraph('Signé électroniquement par '.$name.' le '.$issued->translatedFormat('j M Y').' à '.$issued->format('H:i').'.')
+            ->paragraph('Devis établi et transmis via O’Chantier.', 7.5, true);
 
         $media = $this->media->storeContent($pdf->render(), 'Devis '.$line->trade->label.' '.$version->number.' v'.$version->version.'.pdf', 'application/pdf', 'document', $author);
 
