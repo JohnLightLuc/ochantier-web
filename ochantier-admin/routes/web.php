@@ -536,6 +536,9 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::post('/taux', [SettingsController::class, 'proposeRate'])->name('rates.propose');
         Route::post('/taux/{rate}/validation', [SettingsController::class, 'approveRate'])->whereUuid('rate')->name('rates.approve');
         Route::post('/taux/{rate}/refus', [SettingsController::class, 'refuseRate'])->whereUuid('rate')->name('rates.refuse');
+        Route::post('/commission-commerciaux', [SettingsController::class, 'proposeCommission'])->name('commission.propose');
+        Route::post('/commission-commerciaux/{rule}/validation', [SettingsController::class, 'approveCommission'])->whereUuid('rule')->name('commission.approve');
+        Route::post('/commission-commerciaux/{rule}/refus', [SettingsController::class, 'refuseCommission'])->whereUuid('rule')->name('commission.refuse');
         Route::post('/metiers', [SettingsController::class, 'storeTrade'])->name('trades.store');
         Route::put('/metiers/{trade}', [SettingsController::class, 'updateTrade'])->whereUuid('trade')->name('trades.update');
         Route::post('/metiers/{trade}/statut', [SettingsController::class, 'toggleTrade'])->whereUuid('trade')->name('trades.toggle');

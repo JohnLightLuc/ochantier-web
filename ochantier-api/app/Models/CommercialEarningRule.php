@@ -24,7 +24,7 @@ class CommercialEarningRule extends Model
      * @var list<string>
      */
     protected $fillable = [
-        'event_type', 'calculation', 'amount', 'rate', 'cap_amount', 'cap_period', 'effective_from', 'effective_to',
+        'event_type', 'calculation', 'amount', 'rate', 'cap_amount', 'cap_period', 'effective_from', 'effective_to', 'reason',
         'status', 'created_by_admin_id', 'approved_by_admin_id',
     ];
 

@@ -4,6 +4,7 @@ namespace Tests\Feature\Admin;
 
 use App\Enums\PricingVariable;
 use App\Models\Admin;
+use App\Models\CommercialEarningRule;
 use App\Models\MatchingWeightSet;
 use App\Models\PricingParameter;
 use App\Models\Setting;
@@ -125,6 +126,72 @@ class SettingsAdminTest extends PromoterTestCase
         $this->postJson("/api/v1/admin/settings/rates/{$id}/approve")->assertUnprocessable();
         $this->postJson('/api/v1/admin/settings/rates', ['code' => 'Y', 'value' => 9, 'effective_from' => now()->subDay()->toDateString(), 'reason' => 'Date passée'])->assertForbidden();
         $this->as($this->super)->postJson('/api/v1/admin/settings/rates', ['code' => 'Y', 'value' => 9, 'effective_from' => now()->subDay()->toDateString(), 'reason' => 'Date passée'])->assertUnprocessable();
+    }
+
+    private function proposeCommission(array $body = []): string
+    {
+        $this->as($this->super)->postJson('/api/v1/admin/settings/commercial-commission', ['amount' => 30000, 'effective_from' => now()->toDateString(), 'reason' => 'Campagne de recrutement', ...$body])
+            ->assertCreated()
+            ->assertJsonPath('message', 'Commission proposée : une autre personne doit la valider.');
+
+        return CommercialEarningRule::query()->where('status', 'en_attente_approbation')->sole()->id;
+    }
+
+    /**
+     * Règle de lancement (25 000 FCFA par ouvrier validé), créée par PlatformRulesSeeder.
+     */
+    private function launchCommission(): CommercialEarningRule
+    {
+        return CommercialEarningRule::query()->where('status', 'actif')->sole();
+    }
+
+    public function test_the_commercial_commission_needs_a_second_person_and_replaces_the_current_one(): void
+    {
+        $launch = $this->launchCommission();
+        $this->as($this->super)->getJson('/api/v1/admin/settings')->assertJsonPath('data.commercial_commission.current', 25000);
+
+        $id = $this->proposeCommission();
+        $this->getJson('/api/v1/admin/settings')
+            ->assertJsonPath('data.commercial_commission.current', 25000)
+            ->assertJsonPath('data.commercial_commission.pending.0.amount', 30000)
+            ->assertJsonPath('data.commercial_commission.pending.0.reason', 'Campagne de recrutement')
+            ->assertJsonPath('data.commercial_commission.pending.0.by_id', $this->super->id);
+
+        $this->postJson("/api/v1/admin/settings/commercial-commission/{$id}/approve")->assertUnprocessable()->assertJsonPath('errors.pricing.0', 'Une autre personne doit valider cette commission.');
+        $this->as($this->direction)->postJson("/api/v1/admin/settings/commercial-commission/{$id}/approve")
+            ->assertOk()
+            ->assertJsonPath('data.commercial_commission.current', 30000)
+            ->assertJsonPath('data.commercial_commission.pending', []);
+
+        $this->assertNotNull($launch->fresh()->effective_to);
+        $this->assertSame($this->direction->id, CommercialEarningRule::query()->findOrFail($id)->approved_by_admin_id);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'settings.commercial_commission_approved']);
+    }
+
+    public function test_a_future_commercial_commission_waits_for_its_date(): void
+    {
+        $this->launchCommission();
+        $id = $this->proposeCommission(['effective_from' => now()->addDays(10)->toDateString()]);
+        $this->as($this->direction)->postJson("/api/v1/admin/settings/commercial-commission/{$id}/approve")->assertOk()->assertJsonPath('data.commercial_commission.current', 25000);
+
+        $this->travel(11)->days();
+        $this->getJson('/api/v1/admin/settings')->assertJsonPath('data.commercial_commission.current', 30000);
+    }
+
+    public function test_a_commercial_commission_is_validated_and_can_be_refused(): void
+    {
+        $url = '/api/v1/admin/settings/commercial-commission';
+        $this->as($this->super)->postJson($url, ['amount' => 0, 'effective_from' => now()->toDateString(), 'reason' => 'Montant nul'])->assertUnprocessable()->assertJsonValidationErrors('amount');
+        $this->postJson($url, ['amount' => '25 000', 'effective_from' => now()->toDateString(), 'reason' => 'Espaces'])->assertUnprocessable()->assertJsonValidationErrors('amount');
+        $this->postJson($url, ['amount' => 30000, 'effective_from' => now()->subDay()->toDateString(), 'reason' => 'Date passée'])->assertUnprocessable()->assertJsonValidationErrors('effective_from');
+        $this->postJson($url, ['amount' => 30000, 'effective_from' => now()->toDateString()])->assertUnprocessable()->assertJsonValidationErrors('reason');
+
+        $id = $this->proposeCommission();
+        $this->postJson($url, ['amount' => 35000, 'effective_from' => now()->toDateString(), 'reason' => 'Deuxième proposition'])->assertUnprocessable()->assertJsonPath('errors.pricing.0', 'Une proposition attend déjà sa validation pour la commission des commerciaux.');
+
+        $this->as($this->direction)->postJson("{$url}/{$id}/refuse", ['reason' => 'Budget non validé'])->assertOk()->assertJsonPath('data.commercial_commission.current', 25000);
+        $this->postJson("{$url}/{$id}/approve")->assertUnprocessable()->assertJsonPath('errors.pricing.0', 'Cette proposition est déjà traitée.');
+        $this->assertSame('refuse', CommercialEarningRule::query()->findOrFail($id)->status->value);
     }
 
     public function test_a_new_matching_scale_is_a_new_version(): void

@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Api\V1\Admin\Settings;
 use App\Enums\PricingVariable;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\V1\Admin\Promoter\PromoterReasonRequest;
+use App\Models\CommercialEarningRule;
 use App\Models\PricingParameter;
 use App\Models\Trade;
+use App\Support\Admin\CommercialCommissions;
 use App\Support\Admin\PlatformSettings;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -14,7 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 /**
- * Paramètres : réglages, commissions, barème de matching, métiers et état des connexions.
+ * Paramètres : réglages, commissions (taux et commission des commerciaux), barème de matching, métiers et état des connexions.
  */
 class SettingsController extends Controller
 {
@@ -33,7 +35,7 @@ class SettingsController extends Controller
         'reference_rate.max' => 'Le tarif de référence ne peut pas dépasser 1 000 000 FCFA.',
     ];
 
-    public function __construct(private PlatformSettings $settings) {}
+    public function __construct(private PlatformSettings $settings, private CommercialCommissions $commissions) {}
 
     public function show(): JsonResponse
     {
@@ -71,6 +73,35 @@ class SettingsController extends Controller
     public function refuseRate(PromoterReasonRequest $request, string $rateId): JsonResponse
     {
         $this->settings->refuseRate(PricingParameter::query()->findOrFail($rateId), $request->reason(), $request->user(), $request);
+
+        return ApiResponse::success($this->settings->overview(), 'Proposition refusée.');
+    }
+
+    /**
+     * Commission du commercial par ouvrier validé (FCFA, montant fixe).
+     */
+    public function proposeCommission(PromoterReasonRequest $request): JsonResponse
+    {
+        $data = $request->validate([
+            'amount' => ['required', 'integer', 'min:100', 'max:10000000'],
+            'effective_from' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
+        ], ['amount.*' => 'Saisissez un montant en FCFA entre 100 et 10 000 000, sans espace ni décimale.', 'effective_from.*' => 'Choisissez une date à venir.']);
+
+        $this->commissions->propose([...$data, 'reason' => $request->reason()], $request->user(), $request);
+
+        return ApiResponse::success($this->settings->overview(), 'Commission proposée : une autre personne doit la valider.', 201);
+    }
+
+    public function approveCommission(Request $request, string $ruleId): JsonResponse
+    {
+        $this->commissions->approve(CommercialEarningRule::query()->findOrFail($ruleId), $request->user(), $request);
+
+        return ApiResponse::success($this->settings->overview(), 'Commission validée. Les dossiers déjà soumis gardent leur montant.');
+    }
+
+    public function refuseCommission(PromoterReasonRequest $request, string $ruleId): JsonResponse
+    {
+        $this->commissions->refuse(CommercialEarningRule::query()->findOrFail($ruleId), $request->reason(), $request->user(), $request);
 
         return ApiResponse::success($this->settings->overview(), 'Proposition refusée.');
     }

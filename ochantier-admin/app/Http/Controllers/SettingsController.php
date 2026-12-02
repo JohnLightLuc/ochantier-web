@@ -28,6 +28,7 @@ class SettingsController extends Controller
         return Inertia::render('Settings/Index', [
             'groups' => $d['groups'],
             'pricing' => ['current' => $d['pricing']['current'], 'pending' => array_map($date, $d['pricing']['pending']), 'history' => array_map($date, $d['pricing']['history'])],
+            'commission' => $this->commission($d['commercial_commission'] ?? null, $date),
             'matching' => $d['matching'],
             'trades' => $d['trades'],
             'integrations' => ['runtime' => $d['integrations']['runtime'], 'providers' => array_map(fn (array $p): array => [...$p, 'last_tested_at' => $this->moment($p['last_tested_at'])], $d['integrations']['providers'])],
@@ -68,6 +69,26 @@ class SettingsController extends Controller
     public function refuseRate(Request $request, string $rate): RedirectResponse
     {
         return $this->act(fn () => $this->api->post("settings/rates/{$rate}/refuse", $request->only('reason')));
+    }
+
+    /**
+     * Commission du commercial par ouvrier validé : montant en FCFA (espaces de milliers acceptés).
+     */
+    public function proposeCommission(Request $request): RedirectResponse
+    {
+        $amount = preg_replace('/[\s\x{00A0}\x{202F}]+/u', '', (string) $request->input('amount', ''));
+
+        return $this->act(fn () => $this->api->post('settings/commercial-commission', [...$request->only('effective_from', 'reason'), 'amount' => $amount]));
+    }
+
+    public function approveCommission(string $rule): RedirectResponse
+    {
+        return $this->act(fn () => $this->api->post("settings/commercial-commission/{$rule}/approve"));
+    }
+
+    public function refuseCommission(Request $request, string $rule): RedirectResponse
+    {
+        return $this->act(fn () => $this->api->post("settings/commercial-commission/{$rule}/refuse", $request->only('reason')));
     }
 
     public function storeTrade(Request $request): RedirectResponse
@@ -117,6 +138,19 @@ class SettingsController extends Controller
         Inertia::flash('toast', $response->json('message'));
 
         return back();
+    }
+
+    /**
+     * @param  array{current: int|null, pending: list<array<string, mixed>>, history: list<array<string, mixed>>}|null  $commission
+     * @return array{current: int|null, pending: list<array<string, mixed>>, history: list<array<string, mixed>>}
+     */
+    private function commission(?array $commission, callable $date): array
+    {
+        return [
+            'current' => $commission['current'] ?? null,
+            'pending' => array_map($date, $commission['pending'] ?? []),
+            'history' => array_map($date, $commission['history'] ?? []),
+        ];
     }
 
     private function moment(?string $date): ?string

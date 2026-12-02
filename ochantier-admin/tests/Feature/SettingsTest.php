@@ -67,6 +67,37 @@ class SettingsTest extends TestCase
         $this->from($url)->post('/parametres/taux', ['code' => 'Y', 'value' => '200', 'effective_from' => '2026-12-01', 'reason' => 'Nouvelle grille'])->assertRedirect($url)->assertSessionHasErrors('value');
     }
 
+    public function test_the_commercial_commission_is_shown_and_its_actions_reach_the_api(): void
+    {
+        Http::fake([
+            self::API.'/settings' => Http::response(['data' => [
+                'groups' => [],
+                'pricing' => ['current' => [], 'pending' => [], 'history' => []],
+                'commercial_commission' => ['current' => 25000, 'pending' => [['id' => self::RATE, 'amount' => 30000, 'status' => ['value' => 'en_attente_approbation', 'label' => 'En attente'], 'effective_from' => '2026-12-01T00:00:00+00:00', 'effective_to' => null, 'reason' => 'Campagne', 'by' => 'Super', 'by_id' => '2', 'approved_by' => null]], 'history' => []],
+                'matching' => ['version' => 1, 'weights' => [], 'radius' => 20, 'radius_max' => 40, 'tolerance_max' => 25, 'reason' => null],
+                'trades' => [],
+                'integrations' => ['runtime' => [], 'providers' => []],
+                'history' => [],
+            ]]),
+            self::API.'/settings/commercial-commission/'.self::RATE.'/approve' => Http::response(['message' => 'Refusé.', 'errors' => ['pricing' => ['Une autre personne doit valider cette commission.']]], 422),
+            self::API.'/settings/commercial-commission/'.self::RATE.'/refuse' => Http::response(['message' => 'Proposition refusée.', 'data' => []]),
+            self::API.'/settings/commercial-commission' => Http::response(['message' => 'Commission proposée : une autre personne doit la valider.', 'data' => []], 201),
+        ]);
+        $url = '/parametres';
+
+        $this->get($url)->assertInertia(fn (Assert $page) => $page
+            ->where('commission.current', 25000)
+            ->where('commission.pending.0.amount', 30000)
+            ->where('commission.pending.0.effective_from', '2026-12-01 00:00'));
+
+        $this->from($url)->post('/parametres/commission-commerciaux', ['amount' => '30 000', 'effective_from' => '2026-12-10', 'reason' => 'Campagne'])->assertRedirect($url);
+        Http::assertSent(fn (ClientRequest $request) => str_ends_with($request->url(), '/settings/commercial-commission') && $request['amount'] === '30000' && $request['effective_from'] === '2026-12-10' && $request['reason'] === 'Campagne');
+
+        $this->from($url)->post('/parametres/commission-commerciaux/'.self::RATE.'/validation')->assertRedirect($url)->assertSessionHasNoErrors();
+        $this->from($url)->post('/parametres/commission-commerciaux/'.self::RATE.'/refus', ['reason' => 'Budget'])->assertRedirect($url);
+        Http::assertSent(fn (ClientRequest $request) => str_ends_with($request->url(), '/refuse') && $request['reason'] === 'Budget');
+    }
+
     public function test_matching_weights_are_sent_as_integers(): void
     {
         Http::fake([self::API.'/settings/matching' => Http::response(['message' => 'Nouveau barème.', 'data' => []])]);

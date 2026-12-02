@@ -92,6 +92,7 @@ class PlatformSettings
                 'value' => $stored->get($key),
             ])->groupBy('group')->map(fn ($fields, string $group) => ['title' => $group, 'fields' => $fields->values()->all()])->values()->all(),
             'pricing' => $this->pricing(),
+            'commercial_commission' => app(CommercialCommissions::class)->overview(),
             'matching' => $this->matching(),
             'trades' => $this->trades(),
             'integrations' => $this->integrations(),

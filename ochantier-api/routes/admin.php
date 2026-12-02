@@ -334,6 +334,9 @@ Route::middleware('auth:admin')->group(function () {
             Route::post('rates', 'proposeRate')->middleware('admin.can:settings.update')->name('rates.propose');
             Route::post('rates/{rateId}/approve', 'approveRate')->whereUuid('rateId')->middleware('admin.can:settings.approve')->name('rates.approve');
             Route::post('rates/{rateId}/refuse', 'refuseRate')->whereUuid('rateId')->middleware('admin.can:settings.approve')->name('rates.refuse');
+            Route::post('commercial-commission', 'proposeCommission')->middleware('admin.can:settings.update')->name('commercial-commission.propose');
+            Route::post('commercial-commission/{ruleId}/approve', 'approveCommission')->whereUuid('ruleId')->middleware('admin.can:settings.approve')->name('commercial-commission.approve');
+            Route::post('commercial-commission/{ruleId}/refuse', 'refuseCommission')->whereUuid('ruleId')->middleware('admin.can:settings.approve')->name('commercial-commission.refuse');
             Route::post('trades', 'storeTrade')->middleware('admin.can:settings.update')->name('trades.store');
             Route::patch('trades/{tradeId}', 'updateTrade')->whereUuid('tradeId')->middleware('admin.can:settings.update')->name('trades.update');
             Route::post('trades/{tradeId}/toggle', 'toggleTrade')->whereUuid('tradeId')->middleware('admin.can:settings.update')->name('trades.toggle');

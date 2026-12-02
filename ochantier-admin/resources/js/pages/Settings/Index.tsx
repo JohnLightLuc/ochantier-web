@@ -12,9 +12,12 @@ type Field = { key: string; label: string; type: string; min: number | null; max
 
 type Rate = { id: string; code: string; label: string; value: number; status: { value: string; label: string }; effective_from: string | null; effective_to: string | null; reason: string; by: string | null; by_id: string; approved_by: string | null };
 
+type CommissionRule = { id: string; amount: number; status: { value: string; label: string }; effective_from: string | null; effective_to: string | null; reason: string | null; by: string | null; by_id: string; approved_by: string | null };
+
 type Props = {
     groups: { title: string; fields: Field[] }[];
     pricing: { current: { code: string; label: string; value: number | null }[]; pending: Rate[]; history: Rate[] };
+    commission: { current: number | null; pending: CommissionRule[]; history: CommissionRule[] };
     matching: { version: number | null; weights: { key: string; label: string; value: number }[]; radius: number; radius_max: number; tolerance_max: number; reason: string | null };
     trades: { id: string; code: string; label: string; active: boolean; workers: number; reference_rate: number | null; promoter_rate: number | null; promoter_rate_source: 'moyenne' | 'reference' | null }[];
     integrations: { runtime: { label: string; value: string; warning: boolean }[]; providers: { id: string; provider: string; service: string; environment: string; status: string; expires_on: string | null; last_tested_at: string | null; last_test_ok: boolean | null }[] };
@@ -30,7 +33,7 @@ const percent = (value: number | null) => (value === null ? '—' : `${String(va
 const shown = (value: unknown) => (value === null || value === undefined ? '—' : String(value));
 
 /** Paramètres : uniquement ce que la plateforme applique réellement. */
-export default function SettingsIndex({ groups, pricing, matching, trades, integrations, history, can, adminId }: Props) {
+export default function SettingsIndex({ groups, pricing, commission, matching, trades, integrations, history, can, adminId }: Props) {
     const ui = useAdminUi();
     const [dialog, setDialog] = useState<ReactNode>(null);
     const close = () => setDialog(null);
@@ -71,6 +74,27 @@ export default function SettingsIndex({ groups, pricing, matching, trades, integ
         );
 
     const refuseRate = (r: Rate) => setDialog(<FormDialog title="Refuser cette proposition ?" icon="cancel" tone="danger" okLabel="Refuser" url={`/parametres/taux/${r.id}/refus`} onClose={close} fields={[REASON]} />);
+
+    const proposeCommission = () =>
+        setDialog(
+            <FormDialog
+                title="Proposer une commission"
+                body="Montant gagné par le commercial pour chaque ouvrier validé. Une autre personne doit le valider ; les dossiers déjà soumis gardent leur montant."
+                icon="payments"
+                okLabel="Proposer"
+                url="/parametres/commission-commerciaux"
+                initial={{ amount: commission.current === null ? '' : String(commission.current) }}
+                onClose={close}
+                fields={[
+                    { name: 'amount', label: 'Montant par ouvrier validé (FCFA)', type: 'number', required: true, placeholder: 'Ex. 25000' },
+                    { name: 'effective_from', label: 'Date d’effet', type: 'date', required: true },
+                    REASON,
+                ]}
+            />,
+        );
+
+    const refuseCommission = (r: CommissionRule) =>
+        setDialog(<FormDialog title="Refuser cette proposition ?" icon="cancel" tone="danger" okLabel="Refuser" url={`/parametres/commission-commerciaux/${r.id}/refus`} onClose={close} fields={[REASON]} />);
 
     const editMatching = () =>
         setDialog(
@@ -147,6 +171,35 @@ export default function SettingsIndex({ groups, pricing, matching, trades, integ
                                             <div style={{ display: 'flex', gap: 'var(--space-1)' }}>
                                                 <Button label="Refuser" size="sm" variant="secondary" onClick={() => refuseRate(r)} />
                                                 {r.by_id !== adminId && <Button label="Valider" size="sm" onClick={() => ui.confirm({ tone: 'warning', icon: 'percent', title: `Valider ${r.label} à ${percent(r.value)} ?`, body: 'Ce taux s’appliquera aux nouveaux devis à partir de sa date d’effet.', ok: 'Valider', onConfirm: () => router.post(`/parametres/taux/${r.id}/validation`, {}, { preserveScroll: true }) })} />}
+                                            </div>
+                                        ) : (
+                                            'À valider'
+                                        ),
+                                    ],
+                                }))}
+                            />
+                        </div>
+                    )}
+                </Block>
+
+                <Block icon="payments" title="Commission des commerciaux" action={can.update ? { label: 'Proposer un montant', icon: 'add', onClick: proposeCommission } : null}>
+                    <KeyValues items={[['Par ouvrier validé', commission.current === null ? 'Aucune commission en place' : fcfa(commission.current)]]} />
+                    {commission.pending.length > 0 && (
+                        <div style={{ marginTop: 'var(--space-3)' }}>
+                            <RelationTable
+                                columns={['Montant', 'Date d’effet', 'Motif', 'Proposé par', '']}
+                                empty={{ icon: 'payments', title: '', text: '' }}
+                                rows={commission.pending.map((r) => ({
+                                    key: r.id,
+                                    cells: [
+                                        fcfa(r.amount),
+                                        r.effective_from ?? '—',
+                                        r.reason ?? '—',
+                                        r.by ?? '—',
+                                        can.approve ? (
+                                            <div style={{ display: 'flex', gap: 'var(--space-1)' }}>
+                                                <Button label="Refuser" size="sm" variant="secondary" onClick={() => refuseCommission(r)} />
+                                                {r.by_id !== adminId && <Button label="Valider" size="sm" onClick={() => ui.confirm({ tone: 'warning', icon: 'payments', title: `Valider une commission de ${fcfa(r.amount)} ?`, body: 'Ce montant s’appliquera aux dossiers d’ouvriers soumis à partir de sa date d’effet.', ok: 'Valider', onConfirm: () => router.post(`/parametres/commission-commerciaux/${r.id}/validation`, {}, { preserveScroll: true }) })} />}
                                             </div>
                                         ) : (
                                             'À valider'
