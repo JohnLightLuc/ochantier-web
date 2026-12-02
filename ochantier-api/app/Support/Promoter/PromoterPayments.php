@@ -651,6 +651,10 @@ class PromoterPayments
 
             if ($payable['kind'] === 'acompte') {
                 app(PromoterNotifier::class)->siteConfirmed($payable['site']->refresh());
+                // Les ouvriers n’ont pas d’application : détails du chantier par SMS (et e-mail), une fois le paiement enregistré.
+                if (! isset($payable['contractor_bid'])) {
+                    DB::afterCommit(fn () => app(WorkerMissionBriefing::class)->missions($schedules->pluck('mission_id')));
+                }
             }
 
             if (! isset($payable['contractor_bid'])) {

@@ -1,0 +1,102 @@
+<?php
+
+namespace App\Support\Promoter;
+
+use App\Enums\AssignmentStatus;
+use App\Models\Assignment;
+use App\Models\Setting;
+use App\Models\Site;
+use App\Models\User;
+use App\Support\PhoneNumber;
+use App\Support\Sms\BestEffortSms;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Throwable;
+
+/**
+ * Détails du chantier envoyés à l’ouvrier quand sa mission est confirmée (acompte payé) : lieu, lien Google Maps,
+ * dates, horaires, accès, contact sur place et support O’CHANTIER. Les ouvriers n’ont pas d’application : SMS
+ * toujours, e-mail en plus si le dossier en a un.
+ *
+ * Envoi au mieux, après l’enregistrement du paiement : un échec est journalisé et ne remet rien en cause.
+ */
+class WorkerMissionBriefing
+{
+    public function __construct(private BestEffortSms $sms) {}
+
+    /**
+     * Ouvriers confirmés sur ces missions.
+     *
+     * @param  iterable<string>  $missionIds
+     */
+    public function missions(iterable $missionIds): void
+    {
+        Assignment::query()
+            ->whereIn('mission_id', collect($missionIds)->filter()->unique()->values())
+            ->where('status', AssignmentStatus::Confirmee)
+            ->with(['worker', 'mission.site.commune', 'mission.site.neighborhood', 'mission.site.responsibleUser', 'mission.site.promoterProfile.user'])
+            ->get()
+            ->each(fn (Assignment $assignment) => $this->send($assignment));
+    }
+
+    public function send(Assignment $assignment): void
+    {
+        try {
+            $worker = $assignment->worker;
+            $site = $assignment->mission->site;
+            $lines = $this->lines($assignment, $site);
+
+            if ($phone = PhoneNumber::of($worker)) {
+                $this->sms->send($phone->e164(), 'O’CHANTIER : mission confirmée. '.implode(' ', array_map(fn (string $line) => rtrim($line, '.').'.', $lines)));
+            }
+
+            if ($worker->email) {
+                $body = "Bonjour {$worker->first_name},\n\nVotre mission est confirmée : le promoteur a payé l’acompte.\n\n"
+                    .implode("\n", $lines)
+                    ."\n\nPrésentez-vous à l’heure le premier jour. En cas d’empêchement, prévenez le contact du chantier et O’CHANTIER au plus tôt.\n\nL’équipe O’CHANTIER";
+                Mail::raw($body, fn ($mail) => $mail->to($worker->email)->subject('Mission confirmée · '.$site->label));
+            }
+        } catch (Throwable $exception) {
+            Log::warning('Détails de mission non envoyés à l’ouvrier', ['assignment_id' => $assignment->getKey(), 'erreur' => $exception->getMessage()]);
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function lines(Assignment $assignment, Site $site): array
+    {
+        $place = collect([$site->address, $site->neighborhood?->name, $site->commune?->name])->filter()->unique()->implode(', ');
+        $location = $site->location;
+        $contact = $site->responsibleUser ?? $site->promoterProfile?->user;
+        $support = Setting::query()->where('key', 'support.phone')->value('value');
+
+        return array_values(array_filter([
+            'Chantier : '.$site->label.($assignment->role_label ? " ({$assignment->role_label})" : ''),
+            'Dates : '.$this->period($assignment->planned_start_date, $assignment->planned_end_date),
+            $site->work_start_time && $site->work_end_time ? 'Horaires : '.substr((string) $site->work_start_time, 0, 5).' - '.substr((string) $site->work_end_time, 0, 5) : null,
+            $place !== '' ? 'Lieu : '.$place : null,
+            $location ? 'Itinéraire : https://www.google.com/maps/search/?api=1&query='.$location['latitude'].','.$location['longitude'] : null,
+            $site->access_instructions ? 'Accès : '.$site->access_instructions : null,
+            $contact ? 'Contact chantier : '.$this->contact($contact) : null,
+            is_string($support) && $support !== '' ? 'Support O’CHANTIER : '.$support : null,
+        ]));
+    }
+
+    private function period(?CarbonInterface $start, ?CarbonInterface $end): string
+    {
+        if (! $start) {
+            return 'à confirmer';
+        }
+
+        return $end && ! $end->isSameDay($start) ? 'du '.$start->format('d/m/Y').' au '.$end->format('d/m/Y') : 'le '.$start->format('d/m/Y');
+    }
+
+    private function contact(User $user): string
+    {
+        $phone = PhoneNumber::of($user);
+
+        return trim(trim("{$user->first_name} {$user->last_name}").($phone ? ' '.$phone->e164() : ''));
+    }
+}
