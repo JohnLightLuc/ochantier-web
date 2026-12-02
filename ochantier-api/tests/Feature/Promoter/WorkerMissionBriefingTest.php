@@ -97,6 +97,33 @@ class WorkerMissionBriefingTest extends PromoterTestCase
         $this->assertStringContainsString('Itinéraire : https://www.google.com/maps/search/?api=1&query=5.37214,-3.95823', $email->getTextBody());
     }
 
+    public function test_the_chosen_replacement_receives_the_site_details_from_the_handover_date(): void
+    {
+        $this->payDeposit();
+        $this->onWorkDay(2);
+        $kouame = $this->assignmentOf('Kouamé Koffi');
+        $replacementId = $this->postJson("/api/v1/promoter/assignments/{$kouame->id}/replacement", ['reason_code' => 'qualite'])->json('data.id');
+        $bamba = $this->worker('Bamba Issa', 'macon', 21000, rating: 4.6);
+        $bamba->update(['email' => 'bamba.issa@example.com']);
+        $this->artisan('ochantier:simulate-replacement')->assertSuccessful();
+        $suggestion = $this->getJson("/api/v1/promoter/replacements/{$replacementId}")->json('data.candidates.0.suggestion_id');
+        $this->sms->sent = [];
+
+        $this->postJson("/api/v1/promoter/replacements/{$replacementId}/accept", ['suggestion_id' => $suggestion])->assertOk();
+
+        $new = Assignment::query()->where('worker_id', $bamba->id)->sole();
+        $messages = $this->smsTo($bamba);
+        $this->assertCount(1, $messages);
+        $this->assertStringStartsWith('O’CHANTIER : remplacement confirmé. Chantier : Résidence Les Palmiers (Maçon).', $messages[0]);
+        $this->assertStringContainsString('Dates : du '.today()->addDay()->format('d/m/Y').' au '.$new->planned_end_date->format('d/m/Y').'.', $messages[0]);
+        $this->assertStringContainsString('Itinéraire : https://www.google.com/maps/search/?api=1&query=5.37214,-3.95823.', $messages[0]);
+        $this->assertSame([], $this->smsTo($kouame->worker));
+
+        $email = collect($this->emails())->map->getOriginalMessage()->first(fn ($message) => $message->getTo()[0]->getAddress() === 'bamba.issa@example.com');
+        $this->assertSame('Remplacement confirmé · Résidence Les Palmiers', $email->getSubject());
+        $this->assertStringContainsString('Vous le rejoignez à partir du '.today()->addDay()->format('d/m/Y').'.', $email->getTextBody());
+    }
+
     public function test_a_failed_sms_does_not_affect_the_payment(): void
     {
         $this->app->instance(SmsGateway::class, new class implements SmsGateway

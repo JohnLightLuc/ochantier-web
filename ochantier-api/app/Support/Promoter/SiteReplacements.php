@@ -204,6 +204,7 @@ class SiteReplacements
                 'status' => ReplacementStatus::Valide,
             ]);
             $this->history($replacement, ReplacementStatus::Propose, ReplacementStatus::Valide, 'Remplaçant choisi par le promoteur', $author);
+            DB::afterCommit(fn () => app(WorkerMissionBriefing::class)->replacement($new));
             $replacement->unavailabilityRequest->update(['status' => UnavailabilityRequestStatus::Validee]);
 
             return $replacement->refresh();

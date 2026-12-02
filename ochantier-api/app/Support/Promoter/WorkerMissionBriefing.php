@@ -15,11 +15,13 @@ use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
- * Détails du chantier envoyés à l’ouvrier quand sa mission est confirmée (acompte payé) : lieu, lien Google Maps,
+ * Détails du chantier envoyés à l’ouvrier quand sa mission est confirmée (acompte payé, ou remplaçant choisi par
+ * le promoteur) : lieu, lien Google Maps,
  * dates, horaires, accès, contact sur place et support O’CHANTIER. Les ouvriers n’ont pas d’application : SMS
  * toujours, e-mail en plus si le dossier en a un.
  *
- * Envoi au mieux, après l’enregistrement du paiement : un échec est journalisé et ne remet rien en cause.
+ * Envoi au mieux, après l’enregistrement du paiement ou du remplacement : un échec est journalisé et ne remet rien
+ * en cause. L’équipe d’un entrepreneur n’est pas concernée : il la prévient lui-même.
  */
 class WorkerMissionBriefing
 {
@@ -40,22 +42,39 @@ class WorkerMissionBriefing
             ->each(fn (Assignment $assignment) => $this->send($assignment));
     }
 
-    public function send(Assignment $assignment): void
+    /**
+     * Remplaçant confirmé : il rejoint le chantier à la date de relève.
+     */
+    public function replacement(Assignment $assignment): void
+    {
+        $this->send($assignment, true);
+    }
+
+    public function send(Assignment $assignment, bool $replacement = false): void
     {
         try {
             $worker = $assignment->worker;
             $site = $assignment->mission->site;
+
+            if ($assignment->mission->contractor_id) {
+                return;
+            }
+
             $lines = $this->lines($assignment, $site);
+            $title = $replacement ? 'remplacement confirmé' : 'mission confirmée';
+            $intro = $replacement
+                ? 'Le promoteur vous a choisi pour remplacer un ouvrier sur son chantier. Vous le rejoignez à partir du '.$assignment->planned_start_date?->format('d/m/Y').'.'
+                : 'Votre mission est confirmée : le promoteur a payé l’acompte.';
 
             if ($phone = PhoneNumber::of($worker)) {
-                $this->sms->send($phone->e164(), 'O’CHANTIER : mission confirmée. '.implode(' ', array_map(fn (string $line) => rtrim($line, '.').'.', $lines)));
+                $this->sms->send($phone->e164(), 'O’CHANTIER : '.$title.'. '.implode(' ', array_map(fn (string $line) => rtrim($line, '.').'.', $lines)));
             }
 
             if ($worker->email) {
-                $body = "Bonjour {$worker->first_name},\n\nVotre mission est confirmée : le promoteur a payé l’acompte.\n\n"
+                $body = "Bonjour {$worker->first_name},\n\n{$intro}\n\n"
                     .implode("\n", $lines)
                     ."\n\nPrésentez-vous à l’heure le premier jour. En cas d’empêchement, prévenez le contact du chantier et O’CHANTIER au plus tôt.\n\nL’équipe O’CHANTIER";
-                Mail::raw($body, fn ($mail) => $mail->to($worker->email)->subject('Mission confirmée · '.$site->label));
+                Mail::raw($body, fn ($mail) => $mail->to($worker->email)->subject(ucfirst($title).' · '.$site->label));
             }
         } catch (Throwable $exception) {
             Log::warning('Détails de mission non envoyés à l’ouvrier', ['assignment_id' => $assignment->getKey(), 'erreur' => $exception->getMessage()]);
