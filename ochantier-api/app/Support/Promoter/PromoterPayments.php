@@ -646,6 +646,8 @@ class PromoterPayments
             // Semaines payées d’avance : le reste des semaines closes se reporte sur celles qui restent à payer.
             foreach ($schedules->pluck('mission')->filter()->unique('id') as $mission) {
                 app(WeeklyBudget::class)->refresh($mission);
+                // Mission en pause faute de paiement : la semaine réglée la fait reprendre.
+                app(WeeklyPayments::class)->resume($mission);
             }
 
             $transaction->forceFill([

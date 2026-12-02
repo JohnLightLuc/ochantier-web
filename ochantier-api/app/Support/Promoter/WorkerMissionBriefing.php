@@ -43,6 +43,30 @@ class WorkerMissionBriefing
     }
 
     /**
+     * Message court par SMS aux ouvriers encore affectés à ces missions (pause, reprise ou arrêt du chantier).
+     *
+     * @param  iterable<string>  $missionIds
+     */
+    public function notice(iterable $missionIds, string $message): void
+    {
+        Assignment::query()
+            ->whereIn('mission_id', collect($missionIds)->filter()->unique()->values())
+            ->whereIn('status', [AssignmentStatus::Confirmee, AssignmentStatus::Active])
+            ->whereHas('mission', fn ($query) => $query->whereNull('contractor_id'))
+            ->with('worker')
+            ->get()
+            ->each(function (Assignment $assignment) use ($message): void {
+                try {
+                    if ($phone = PhoneNumber::of($assignment->worker)) {
+                        $this->sms->send($phone->e164(), 'O’CHANTIER : '.$message);
+                    }
+                } catch (Throwable $exception) {
+                    Log::warning('Message de chantier non envoyé à l’ouvrier', ['assignment_id' => $assignment->getKey(), 'erreur' => $exception->getMessage()]);
+                }
+            });
+    }
+
+    /**
      * Remplaçant confirmé : il rejoint le chantier à la date de relève.
      */
     public function replacement(Assignment $assignment): void

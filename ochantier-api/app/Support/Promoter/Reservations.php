@@ -79,7 +79,7 @@ class Reservations
 
         return match ($filter) {
             'a_valider' => $query->whereHas('proposals', $pending)->whereDoesntHave('needs.missions', fn (Builder $query) => $query->where('status', '!=', MissionStatus::EnAttenteAcompte)),
-            'confirmees' => $query->whereHas('needs.missions', fn (Builder $query) => $query->whereIn('status', [MissionStatus::Confirmee, MissionStatus::EnCours, MissionStatus::Terminee])),
+            'confirmees' => $query->whereHas('needs.missions', fn (Builder $query) => $query->whereIn('status', [MissionStatus::Confirmee, MissionStatus::EnCours, MissionStatus::Suspendue, MissionStatus::Terminee])),
             'refusees' => $query->whereHas('proposals', fn (Builder $query) => $query->where('status', ProposalStatus::Refusee)),
             default => $query->whereIn('status', [OfferStatus::Soumise, OfferStatus::EnControle, OfferStatus::Publiee, OfferStatus::Suspendue])->whereDoesntHave('proposals', $pending),
         };
@@ -98,7 +98,7 @@ class Reservations
     public function state(Offer $offer): array
     {
         $proposal = $this->latestProposal($offer);
-        $confirmed = $offer->needs->contains(fn (Need $need) => $need->missions()->whereIn('status', [MissionStatus::Confirmee, MissionStatus::EnCours, MissionStatus::Terminee])->exists());
+        $confirmed = $offer->needs->contains(fn (Need $need) => $need->missions()->whereIn('status', [MissionStatus::Confirmee, MissionStatus::EnCours, MissionStatus::Suspendue, MissionStatus::Terminee])->exists());
 
         $value = match (true) {
             $offer->status === OfferStatus::Annulee => 'annulee',
