@@ -230,7 +230,7 @@ l’excédent n’est pas payé ») dans `anomalies`.
 
 | `event` | Onglet | Titre | Corps |
 |---|---|---|---|
-| `payment.week` | Paiements | « Semaine à régler avant lundi · <chantier> » | « 298 080 FCFA à régler avant le lundi 14 déc. pour que l’équipe continue. » + « (montant estimé, le reste de la semaine sera déduit) » si estimé |
+| `payment.week` | Paiements | « Semaine à régler avant lundi · <chantier> » | « 298 080 FCFA à régler avant le lundi 14 déc. pour que l’équipe continue. » + « (montant estimé, ajusté selon les heures pointées de la semaine) » si estimé |
 | `payment.paused` (+ SMS) | Paiements, tag « Action requise » | « Chantier en pause · <chantier> » | « La semaine du lundi 14 déc. n’est pas réglée : l’équipe ne travaille plus. Réglez … d’ici le mardi 15 déc. pour reprendre, sinon le chantier sera arrêté. » |
 | `site.resumed` | Chantiers | « Chantier repris · <chantier> » | « La semaine est réglée : l’équipe reprend le … » |
 
