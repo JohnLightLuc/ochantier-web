@@ -28,5 +28,8 @@ deployment:
     # dossier copié ou l'ancien lien (sans / final, la cible n'est pas touchée).
     - /bin/rm -rf $DOCROOT/build
     - /bin/ln -sfn $APPDIR/public/build $DOCROOT/build
-    - /bin/cp -f public/favicon.ico public/robots.txt $DOCROOT/
+    - /bin/cp -f public/favicon.ico public/apple-touch-icon.png public/robots.txt $DOCROOT/
+    # Logos (images) : lien vers le dépôt, comme build.
+    - /bin/rm -rf $DOCROOT/images
+    - /bin/ln -sfn $APPDIR/public/images $DOCROOT/images
     - /bin/ln -sfn $APPDIR/storage/app/public $DOCROOT/storage
