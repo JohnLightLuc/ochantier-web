@@ -6788,7 +6788,7 @@
                 "quote"
               ]
             },
-            "description": "Feuille « Payer » : détail du montant avec l’opérateur choisi, avant de payer.\n\n| Champ | Description |\n|---|---|\n| `proposal_id` | Acompte d’une proposition **acceptée**. |\n| `schedule_ids` | Ou : échéances à régler (le `target.schedule_ids` d’une ligne de « Paiements »). |\n| `operator_code` | `orange_money`, `mtn_momo`, `moov_money`, `wave`. |\n\n**Réponse** (`data`) : `label`, `kind`, `lines` (acompte : coût journalier, coût des ouvriers sur la durée, commission O’CHANTIER Y, total de la réservation, acompte X ; échéance : coût des ouvriers, commission, part de l’acompte déduite, montant à régler ; puis frais opérateur), `amount`, `fees`, `total` (débité), `fee_percent`.\n\nL’acompte (X = 30 %) est calculé par métier sur le total commission comprise (Y = 8 %), arrondi au millier.\n\nDans cette collection, la requête est **sautée** s’il n’y a rien à payer : l’acompte n’existe qu’après une proposition acceptée, donc après le matching (en local : `php artisan ochantier:simulate-matching`, voir « Réservations »).\n\nCibles supplémentaires : `quote_bid_ids` (commande des devis, une offre par corps de métier) et `contractor_bid_id` (acompte de l’offre d’entrepreneur choisie). Voir le dossier « Offre contractuelle ».\n\n**Offre journalière payée à la semaine d’avance** (missions confirmées depuis le 2 décembre 2026, voir `docs/CHANGEMENTS_PAIEMENT_HEBDOMADAIRE.md`) : la cible `proposal_id` règle la **semaine 1** (libellé « Semaine 1 · … », lignes : coût journalier, coût des ouvriers de la semaine 1 avec ses dates, commission, « Semaine 1 à régler ») au lieu de l’acompte X. Une semaine suivante (`schedule_ids`) : coût des ouvriers de la semaine k, commission, « Reste de la semaine précédente » (négatif, si non nul), « Montant à régler ». Une semaine payée d’avance se règle en une fois (`installments` refusé).",
+            "description": "Feuille « Payer » : détail du montant avec l’opérateur choisi, avant de payer.\n\n| Champ | Description |\n|---|---|\n| `proposal_id` | Acompte d’une proposition **acceptée**. |\n| `schedule_ids` | Ou : échéances à régler (le `target.schedule_ids` d’une ligne de « Paiements »). |\n| `operator_code` | `orange_money`, `mtn_momo`, `moov_money`, `wave`. |\n\n**Réponse** (`data`) : `label`, `kind`, `lines` (acompte : coût journalier, coût des ouvriers sur la durée, commission O’CHANTIER Y, total de la réservation, acompte X ; échéance : coût des ouvriers, commission, part de l’acompte déduite, montant à régler ; puis frais opérateur), `amount`, `fees`, `total` (débité), `fee_percent`.\n\nL’acompte (X = 30 %) est calculé par métier sur le total commission comprise (Y = 8 %), arrondi au millier.\n\nDans cette collection, la requête est **sautée** s’il n’y a rien à payer : l’acompte n’existe qu’après une proposition acceptée, donc après le matching (en local : `php artisan ochantier:simulate-matching`, voir « Réservations »).\n\nCibles supplémentaires : `quote_bid_ids` (commande des devis, une offre par corps de métier) et `contractor_bid_id` (acompte de l’offre d’entrepreneur choisie). Voir le dossier « Offre contractuelle ».\n\n**Offre journalière payée à la semaine d’avance** (missions confirmées depuis le 2 décembre 2026, voir `docs/CHANGEMENTS_PAIEMENT_HEBDOMADAIRE.md`) : la cible `proposal_id` règle la **semaine 1** (libellé « Semaine 1 · … », lignes : coût journalier, coût des ouvriers de la semaine 1 avec ses dates, commission, « Semaine 1 à régler ») au lieu de l’acompte X. Une semaine suivante (`schedule_ids`) : coût des ouvriers de la semaine k, commission, « Reste de la semaine précédente » (négatif, si non nul), « Montant à régler ». Si la semaine précédente a dépassé son budget (heures supplémentaires), la ligne devient « Heures supplémentaires de la semaine précédente » (positive) et `week.carried_amount` est négatif. Une semaine payée d’avance se règle en une fois (`installments` refusé).",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"proposal_id\": \"{{deposit_proposal_id}}\",\n  \"operator_code\": \"orange_money\"\n}",
@@ -7104,6 +7104,65 @@
                 }
               ],
               "body": "{\n  \"message\": null,\n  \"data\": {\n    \"label\": \"Semaine 2 · Résidence Les Palmiers\",\n    \"kind\": \"echeance\",\n    \"lines\": [\n      {\n        \"label\": \"Coût des ouvriers · semaine 2 (5 jours, du 14 déc. au 18 déc.)\",\n        \"amount\": 345000\n      },\n      {\n        \"label\": \"Commission O’CHANTIER 8 %\",\n        \"amount\": 27600\n      },\n      {\n        \"label\": \"Reste de la semaine précédente\",\n        \"amount\": -74520\n      },\n      {\n        \"label\": \"Montant à régler\",\n        \"amount\": 298080\n      },\n      {\n        \"label\": \"Frais opérateur Orange Money 1,5 %\",\n        \"amount\": 4471\n      }\n    ],\n    \"amount\": 298080,\n    \"fees\": 4471,\n    \"total\": 302551,\n    \"fee_percent\": 1.5\n  }\n}"
+            },
+            {
+              "id": "1b65411a-a178-544b-92ee-de37e49dbc1d",
+              "name": "200 · Semaine 2, heures supplémentaires de la semaine 1 ajoutées",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{registered_access_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/promoter/payments/quote",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "promoter",
+                    "payments",
+                    "quote"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"schedule_ids\": [\n    \"01a15198-f1a0-7000-9000-000000000002\",\n    \"01a15198-f1a0-7000-9000-000000000003\"\n  ],\n  \"operator_code\": \"orange_money\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                },
+                {
+                  "key": "X-RateLimit-Limit",
+                  "value": "120"
+                },
+                {
+                  "key": "X-RateLimit-Remaining",
+                  "value": "66"
+                }
+              ],
+              "body": "{\n  \"message\": null,\n  \"data\": {\n    \"label\": \"Semaine 2 · Résidence Les Palmiers\",\n    \"kind\": \"echeance\",\n    \"lines\": [\n      {\n        \"label\": \"Coût des ouvriers · semaine 2 (5 jours, du 14 déc. au 18 déc.)\",\n        \"amount\": 345000\n      },\n      {\n        \"label\": \"Commission O’CHANTIER 8 %\",\n        \"amount\": 27600\n      },\n      {\n        \"label\": \"Heures supplémentaires de la semaine précédente\",\n        \"amount\": 93150\n      },\n      {\n        \"label\": \"Montant à régler\",\n        \"amount\": 465750\n      },\n      {\n        \"label\": \"Frais opérateur Orange Money 1,5 %\",\n        \"amount\": 6986\n      }\n    ],\n    \"amount\": 465750,\n    \"fees\": 6986,\n    \"total\": 472736,\n    \"fee_percent\": 1.5\n  }\n}"
             }
           ]
         },
@@ -7599,7 +7658,7 @@
                 }
               ]
             },
-            "description": "Écran « Paiements » : acomptes à payer des propositions acceptées, puis échéances des missions, les plus urgentes d’abord, avec pagination : `per_page` (ou son alias `limit`, 20 par défaut) et `page`. `links` et les champs de pagination de `meta` (`current_page`, `last_page`, `per_page`, `total`…) suivent le même format que « Mes chantiers ».\n\nCalculés sur l’ensemble des paiements, pas seulement sur la page : `meta.totals` : `a_regler` (à payer et en retard), `a_venir`, `payes` ; `meta.counts` : nombre par onglet ; `meta.next` : prochain paiement à faire (accueil).\n\nChaque ligne : `key`, `target` (à envoyer pour payer : `proposal_id` ou `schedule_ids`), `kind` (`acompte`, `echeance`), `short` (« Acompte (30 %) », « Échéance 2/4 »), `title`, `site`, `reservation_id`, `who` (« 3 ouvriers »), `amount`, `status` (`en_retard`, `a_payer`, `a_venir`, `effectue`, `finalise`), `due_date`, `period`, `when` (« Échéance du … », « En retard · échéance du … », « Payé le … », « À régler pour valider l’offre »), `paid_at`, `method`, `transaction_reference`, `receipt` (`number`, `url` du PDF, lien signé), `can_pay`.\n\nLes échéances d’une même réservation et d’une même semaine (une mission par métier) sont regroupées en une ligne.\n\nUne offre d’entrepreneur choisie ajoute une ligne « Acompte » dont `target` vaut `{ \"contractor_bid_id\": … }`.\n\n**Semaine payée d’avance** : `kind.value` reste `echeance` ; `short` vaut « Semaine k », `when` « À régler avant le lundi 14 déc. » tant qu’elle n’est pas payée, et la ligne porte un bloc `week` (`null` pour les autres paiements) : `number`, `budget_amount` (ouvriers + commission de la semaine), `carried_amount` (reste de la semaine précédente déduit), `is_estimated` (`true` tant que la semaine précédente n’est pas entièrement validée : le montant peut encore baisser). `amount` = `budget_amount` − `carried_amount`.",
+            "description": "Écran « Paiements » : acomptes à payer des propositions acceptées, puis échéances des missions, les plus urgentes d’abord, avec pagination : `per_page` (ou son alias `limit`, 20 par défaut) et `page`. `links` et les champs de pagination de `meta` (`current_page`, `last_page`, `per_page`, `total`…) suivent le même format que « Mes chantiers ».\n\nCalculés sur l’ensemble des paiements, pas seulement sur la page : `meta.totals` : `a_regler` (à payer et en retard), `a_venir`, `payes` ; `meta.counts` : nombre par onglet ; `meta.next` : prochain paiement à faire (accueil).\n\nChaque ligne : `key`, `target` (à envoyer pour payer : `proposal_id` ou `schedule_ids`), `kind` (`acompte`, `echeance`), `short` (« Acompte (30 %) », « Échéance 2/4 »), `title`, `site`, `reservation_id`, `who` (« 3 ouvriers »), `amount`, `status` (`en_retard`, `a_payer`, `a_venir`, `effectue`, `finalise`), `due_date`, `period`, `when` (« Échéance du … », « En retard · échéance du … », « Payé le … », « À régler pour valider l’offre »), `paid_at`, `method`, `transaction_reference`, `receipt` (`number`, `url` du PDF, lien signé), `can_pay`.\n\nLes échéances d’une même réservation et d’une même semaine (une mission par métier) sont regroupées en une ligne.\n\nUne offre d’entrepreneur choisie ajoute une ligne « Acompte » dont `target` vaut `{ \"contractor_bid_id\": … }`.\n\n**Semaine payée d’avance** : `kind.value` reste `echeance` ; `short` vaut « Semaine k », `when` « À régler avant le lundi 14 déc. » tant qu’elle n’est pas payée, et la ligne porte un bloc `week` (`null` pour les autres paiements) : `number`, `budget_amount` (ouvriers + commission de la semaine), `carried_amount` (reste de la semaine précédente déduit ; négatif : heures supplémentaires de la semaine précédente ajoutées), `is_estimated` (`true` tant que la semaine précédente n’est pas entièrement validée : le montant peut encore baisser ou augmenter). `amount` = `budget_amount` − `carried_amount`.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -10900,7 +10959,7 @@
                 }
               ]
             },
-            "description": "« Pointage des ouvriers » d’une journée. Paramètre de requête facultatif `date=AAAA-MM-JJ` (cochez-le dans l’onglet Params) ; sans lui, la feuille du jour est renvoyée : une ligne par ouvrier attendu, avec son état (`non_pointe`, `arrive`, `termine`, `absent`), l’arrivée et le départ (heure, distance au chantier, `out_of_zone`, liens signés de la photo et de la signature), le temps travaillé, les anomalies et les `actions` possibles (`arrivee`, `absent`, `depart`).\n\n`stats` : présents, total, absents, `pending` (pointages à compléter : arrivée ou départ). `amount` : montant de la journée (tarif promoteur des ouvriers partis). `can_validate` devient vrai quand chaque ouvrier a son départ ou son absence.\n\nLe pointage ouvre au démarrage prévu du chantier (`is_open`, `opens_on`, `closed_message`). Les brouillons de pointage restent dans l’application.\n\n**Erreurs** : **422** si `date` n’est pas au format AAAA-MM-JJ ; **404** si le chantier n’existe pas ou n’est pas accessible au compte.\n\nMission payée à la semaine d’avance : `amount` (et `day_amount` de chaque ligne de la feuille) est calculé **au prorata des minutes pointées**, une journée comptant 8 h (plafonnée à une journée) : 4 h pour un tarif de 25 000 → 12 500.",
+            "description": "« Pointage des ouvriers » d’une journée. Paramètre de requête facultatif `date=AAAA-MM-JJ` (cochez-le dans l’onglet Params) ; sans lui, la feuille du jour est renvoyée : une ligne par ouvrier attendu, avec son état (`non_pointe`, `arrive`, `termine`, `absent`), l’arrivée et le départ (heure, distance au chantier, `out_of_zone`, liens signés de la photo et de la signature), le temps travaillé, les anomalies et les `actions` possibles (`arrivee`, `absent`, `depart`).\n\n`stats` : présents, total, absents, `pending` (pointages à compléter : arrivée ou départ). `amount` : montant de la journée (tarif promoteur des ouvriers partis). `can_validate` devient vrai quand chaque ouvrier a son départ ou son absence.\n\nLe pointage ouvre au démarrage prévu du chantier (`is_open`, `opens_on`, `closed_message`). Les brouillons de pointage restent dans l’application.\n\n**Erreurs** : **422** si `date` n’est pas au format AAAA-MM-JJ ; **404** si le chantier n’existe pas ou n’est pas accessible au compte.\n\nMission payée à la semaine d’avance : `amount` (et `day_amount` de chaque ligne de la feuille) est calculé **à l’heure** : tarif × minutes payées ÷ 480. Les minutes manquantes sont déduites ; au-delà de 8 h, les heures supplémentaires sont payées dès 30 min de dépassement, dans la limite de 12 h (au-delà : anomalie `incoherence_horaire`). 4 h pour un tarif de 25 000 → 12 500 ; 10 h → 31 250. Chaque ligne porte aussi `overtime_minutes` (heures supplémentaires payées) et `missing_minutes` (minutes manquantes) : 0 tant que le départ n’est pas pointé, `null` pour une mission à l’acompte.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -12264,7 +12323,7 @@
                 "history"
               ]
             },
-            "description": "« Historique des pointages » : journées passées ou validées, de la plus récente à la plus ancienne (présents, total, taux de présence, montant, ligne par ouvrier), et `meta.rates` : taux de présence de chaque ouvrier sur ces journées.\n\nMission payée à la semaine d’avance : `amount` (et `day_amount` de chaque ligne de la feuille) est calculé **au prorata des minutes pointées**, une journée comptant 8 h (plafonnée à une journée) : 4 h pour un tarif de 25 000 → 12 500.",
+            "description": "« Historique des pointages » : journées passées ou validées, de la plus récente à la plus ancienne (présents, total, taux de présence, montant, ligne par ouvrier), et `meta.rates` : taux de présence de chaque ouvrier sur ces journées.\n\nMission payée à la semaine d’avance : `amount` (et `day_amount` de chaque ligne de la feuille) est calculé **à l’heure** : tarif × minutes payées ÷ 480. Les minutes manquantes sont déduites ; au-delà de 8 h, les heures supplémentaires sont payées dès 30 min de dépassement, dans la limite de 12 h (au-delà : anomalie `incoherence_horaire`). 4 h pour un tarif de 25 000 → 12 500 ; 10 h → 31 250. Chaque ligne porte aussi `overtime_minutes` (heures supplémentaires payées) et `missing_minutes` (minutes manquantes) : 0 tant que le départ n’est pas pointé, `null` pour une mission à l’acompte.",
             "auth": {
               "type": "bearer",
               "bearer": [

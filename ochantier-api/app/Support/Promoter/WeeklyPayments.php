@@ -57,7 +57,7 @@ class WeeklyPayments
             $estimated = $schedules->contains(fn (PaymentSchedule $schedule) => ! $this->currentWeekIsFinal($schedule->mission, $today));
             $notifier = app(PromoterNotifier::class);
             $body = app(PromoterPayments::class)->money($amount).' à régler avant le '.$this->day($monday).' pour que l’équipe continue.'
-                .($estimated ? ' (montant estimé, le reste de la semaine sera déduit)' : '');
+                .($estimated ? ' (montant estimé, ajusté selon les heures pointées de la semaine)' : '');
 
             $count += $notifier->notify($site->promoterProfile, 'payment.week', 'Semaine à régler avant lundi · '.$site->label, $body, $site,
                 ['type' => 'payments', 'id' => null], $site, 'payment.week:'.$site->id.':'.$today->toDateString()) > 0 ? 1 : 0;

@@ -172,6 +172,8 @@ class SiteAttendance
                     'arrival' => $this->time($day->arrivalEvent),
                     'departure' => $this->time($day->departureEvent),
                     'worked_minutes' => $day->worked_minutes,
+                    'day_amount' => $day->departure_event_id !== null ? $this->dayAmount($day->assignment, $day) : 0,
+                    ...$this->hours($day->assignment, $day),
                     'line' => match (true) {
                         $day->status === WorkDayStatus::Absent => 'Absent',
                         $day->departure_event_id !== null => $this->time($day->arrivalEvent).' → '.$this->time($day->departureEvent).' · '.$this->duration((int) $day->worked_minutes),
@@ -286,6 +288,14 @@ class SiteAttendance
 
             $this->detectAnomalies($site, $assignment, $day, $event, $photoMedia, $distance);
 
+            // Au-delà de la durée maximale, l’excédent n’est pas payé : le Back Office vérifie la journée.
+            $max = $this->pricing->maxDayMinutes();
+
+            if ($type === AttendanceEventType::Depart && $assignment->mission->weekly_prepaid && $day->worked_minutes > $max) {
+                $this->anomaly($assignment, $day, AttendanceAnomalyType::IncoherenceHoraire, AnomalyDetector::Systeme, $at,
+                    $this->hoursLabel($day->worked_minutes).' pointées : au-delà de '.$this->hoursLabel($max).', l’excédent n’est pas payé');
+            }
+
             if ($type === AttendanceEventType::Arrivee) {
                 $this->start($assignment, $author, $at);
             }
@@ -395,8 +405,8 @@ class SiteAttendance
      * Tarif journalier de l’ouvrier : prix promoteur, ou tarif convenu par l’entrepreneur pour son équipe.
      */
     /**
-     * Montant d’une journée pointée : le tarif plein, ou au prorata des minutes travaillées (journée de 8 h) pour une
-     * mission payée à la semaine d’avance.
+     * Montant d’une journée pointée : le tarif plein, ou au taux horaire des minutes payées (journée de 8 h, heures
+     * supplémentaires comprises) pour une mission payée à la semaine d’avance.
      */
     public function dayAmount(Assignment $assignment, WorkDay $day): int
     {
@@ -445,6 +455,38 @@ class SiteAttendance
     public function dateLabel(CarbonInterface $date): string
     {
         return $date->locale('fr')->translatedFormat('j M Y');
+    }
+
+    /**
+     * Heures supplémentaires payées et minutes manquantes d’une journée pointée (0 tant que le départ n’est pas pointé) ;
+     * null pour une mission à l’acompte, payée à la journée.
+     *
+     * @return array{overtime_minutes: int|null, missing_minutes: int|null}
+     */
+    public function hours(Assignment $assignment, ?WorkDay $day): array
+    {
+        if (! $assignment->mission->weekly_prepaid) {
+            return ['overtime_minutes' => null, 'missing_minutes' => null];
+        }
+
+        if ($day?->departure_event_id === null || $day->worked_minutes === null) {
+            return ['overtime_minutes' => 0, 'missing_minutes' => 0];
+        }
+
+        $normal = $this->pricing->normalDayMinutes();
+
+        return [
+            'overtime_minutes' => max(0, $this->pricing->paidMinutes($day->worked_minutes) - $normal),
+            'missing_minutes' => max(0, $normal - $day->worked_minutes),
+        ];
+    }
+
+    /**
+     * « 13 h » ou « 12 h 35 ».
+     */
+    private function hoursLabel(int $minutes): string
+    {
+        return $minutes % 60 === 0 ? intdiv($minutes, 60).' h' : $this->duration($minutes);
     }
 
     public function duration(int $minutes): string
@@ -524,6 +566,7 @@ class SiteAttendance
             'departure' => $this->event($day?->departureEvent),
             'worked_minutes' => $day?->worked_minutes,
             'day_amount' => $day ? $this->dayAmount($assignment, $day) : 0,
+            ...$this->hours($assignment, $day),
             'anomalies' => $day ? $day->attendanceAnomalies->map(fn ($anomaly) => ['value' => $anomaly->anomaly_type->value, 'label' => $anomaly->anomaly_type->label(), 'comment' => $anomaly->comment])->values()->all() : [],
             'actions' => match ($state) {
                 'non_pointe' => ['arrivee', 'absent'],

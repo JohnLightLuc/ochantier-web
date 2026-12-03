@@ -73,6 +73,18 @@ class WeeklyPrepaidPayoutTest extends PromoterTestCase
         $this->assertSame(37500, $payout->gross_amount);
     }
 
+    public function test_overtime_is_paid_to_the_worker(): void
+    {
+        $this->confirmSite();
+        $this->workDay(0, ['Kouamé Koffi' => 600, 'Touré Ali' => 480, 'Serge Aka' => 480]);
+
+        // 10 h : 25 000 × 600 / 480 facturés, 22 700 × 600 / 480 reversés.
+        $this->as($this->preparer)->getJson('/api/v1/admin/payouts/payable?search=Kouamé')->assertOk()
+            ->assertJsonPath('data.0.worked_minutes', 600)
+            ->assertJsonPath('data.0.gross_amount', 31250)
+            ->assertJsonPath('data.0.net_amount', 28375);
+    }
+
     public function test_the_final_remainder_of_a_prepaid_mission_becomes_a_refund(): void
     {
         $this->confirmSite();
@@ -94,6 +106,31 @@ class WeeklyPrepaidPayoutTest extends PromoterTestCase
         $this->assertSame('payee', $schedule->status->value);
         $this->assertSame(0, $mission->paymentSchedules()->where('schedule_type', 'hebdomadaire')->where('amount_paid', 0)->where('status', '!=', 'annulee')->count());
         $this->assertSame(275400 - 41580, Refund::query()->sole()->amount);
+    }
+
+    public function test_an_overrun_at_the_end_of_the_mission_becomes_a_complement_to_pay(): void
+    {
+        $this->confirmSite();
+
+        foreach (range(0, 4) as $day) {
+            $this->workDay($day, ['Kouamé Koffi' => 600, 'Touré Ali' => 600, 'Serge Aka' => 600]);
+        }
+
+        app(SiteClosure::class)->close($this->site->refresh(), 'Chantier arrêté.');
+        $mission = $this->assignmentOf('Kouamé Koffi')->mission;
+
+        // Maçons : 51 000 × 1,25 × 5 = 318 750, + 8 % = 344 250 pour 275 400 réglés.
+        $this->as($this->preparer)->getJson('/api/v1/admin/regularisations?state=a_faire&search='.$mission->reference)->assertOk()
+            ->assertJsonPath('data.0.workers_amount', 318750)
+            ->assertJsonPath('data.0.total', 344250)
+            ->assertJsonPath('data.0.paid', 275400)
+            ->assertJsonPath('data.0.balance', 68850);
+
+        $this->postJson("/api/v1/admin/regularisations/{$mission->id}")->assertOk();
+
+        $schedule = Mission::query()->findOrFail($mission->id)->paymentSchedules()->where('schedule_type', 'regularisation')->sole();
+        $this->assertSame(68850, $schedule->amount_due);
+        $this->assertSame(0, Refund::query()->count());
     }
 
     public function test_the_schedule_detail_shows_what_was_consumed_and_carried(): void

@@ -13,16 +13,20 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Budget hebdomadaire d’une mission payée d’avance : chaque semaine payée consomme, au prorata des heures pointées,
- * le coût des ouvriers et la commission ; le reste d’une semaine close est déduit de la semaine suivante non payée.
+ * Budget hebdomadaire d’une mission payée d’avance : chaque semaine payée consomme, au taux horaire des heures pointées,
+ * le coût des ouvriers et la commission. Le reste d’une semaine close est déduit de la semaine suivante non payée ; son
+ * dépassement (heures supplémentaires) y est ajouté. En fin de mission, la régularisation solde l’écart.
  */
 class WeeklyBudget
 {
     public function __construct(private PricingRules $pricing, private SiteAttendance $attendance) {}
 
     /**
-     * Recalcule le consommé des semaines payées et reporte le crédit des semaines closes sur les semaines à payer.
-     * Sans effet sur une mission à l’acompte.
+     * Recalcule le consommé des semaines payées et reporte l’écart des semaines closes (reste ou dépassement) sur les
+     * semaines à payer. Sans effet sur une mission à l’acompte.
+     *
+     * `adjustment_amount` d’une semaine : négatif = reste déduit, positif = dépassement ajouté. Une semaine payée a déjà
+     * reçu le sien : il est retiré de l’écart à reporter, pour qu’il ne serve pas deux fois.
      */
     public function refresh(Mission $mission): void
     {
@@ -46,6 +50,7 @@ class WeeklyBudget
 
                 if ($schedule->status === PaymentScheduleStatus::Payee) {
                     $schedule->forceFill(['consumed_amount' => $this->consumed($schedule)])->save();
+                    $credit += $schedule->adjustment_amount;
 
                     // Ce que la semaine avait à disposition : le payé et le reste qui lui a été imputé.
                     if ($this->isClosed($schedule)) {
@@ -56,7 +61,8 @@ class WeeklyBudget
                 }
 
                 $budget = $schedule->workers_amount + $schedule->promoter_commission_amount;
-                $applied = min(max($credit, 0), $budget);
+                // Un reste ne peut pas dépasser le budget de la semaine ; un dépassement s’ajoute en entier.
+                $applied = $credit >= 0 ? min($credit, $budget) : $credit;
                 $credit -= $applied;
                 $schedule->forceFill(['adjustment_amount' => -$applied, 'amount_due' => $budget - $applied])->save();
             }
@@ -64,7 +70,7 @@ class WeeklyBudget
     }
 
     /**
-     * Consommé d’une semaine : journées validées au prorata des minutes pointées (plafonnées à une journée normale),
+     * Consommé d’une semaine : journées validées au taux horaire des minutes payées (heures supplémentaires comprises),
      * plus la commission figée de la mission.
      */
     public function consumed(PaymentSchedule $schedule): int

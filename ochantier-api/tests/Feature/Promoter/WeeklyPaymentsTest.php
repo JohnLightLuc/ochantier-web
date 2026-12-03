@@ -89,7 +89,7 @@ class WeeklyPaymentsTest extends PromoterTestCase
     public function test_the_reminder_says_the_amount_is_estimated_until_the_week_is_validated(): void
     {
         $this->remind('2026-12-10');
-        $this->assertStringContainsString('(montant estimé, le reste de la semaine sera déduit)', Notification::query()->where('event_code', 'payment.week')->latest('created_at')->firstOrFail()->body);
+        $this->assertStringContainsString('(montant estimé, ajusté selon les heures pointées de la semaine)', Notification::query()->where('event_code', 'payment.week')->latest('created_at')->firstOrFail()->body);
 
         foreach (range(0, 4) as $day) {
             $this->workDay($day, ['Kouamé Koffi' => 480, 'Touré Ali' => 480, 'Serge Aka' => 480]);

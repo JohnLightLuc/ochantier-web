@@ -88,8 +88,8 @@ class PayoutDirectory
     }
 
     /**
-     * Montant des journées regroupées : au prorata des minutes pointées pour une mission payée à la semaine d’avance,
-     * une journée pleine par journée validée sinon.
+     * Montant des journées regroupées : au taux horaire des minutes payées (heures supplémentaires comprises) pour une
+     * mission payée à la semaine d’avance, une journée pleine par journée validée sinon.
      */
     private function amountSql(string $rate): string
     {
