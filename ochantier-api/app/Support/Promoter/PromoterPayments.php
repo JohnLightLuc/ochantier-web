@@ -978,7 +978,12 @@ class PromoterPayments
                     $row['week'] !== null => array_values(array_filter([
                         ['label' => 'Coût des ouvriers · semaine '.$first->sequence.' ('.$this->weekSpan($first).')', 'amount' => (int) $schedules->sum('workers_amount')],
                         ['label' => 'Commission O’CHANTIER '.$this->percent((float) $first->mission->pricingSnapshot->y_rate), 'amount' => (int) $schedules->sum('promoter_commission_amount')],
-                        $row['week']['carried_amount'] !== 0 ? ['label' => 'Reste de la semaine précédente', 'amount' => -$row['week']['carried_amount']] : null,
+                        // Reste déduit (carried_amount > 0) ou heures supplémentaires ajoutées (carried_amount < 0).
+                        match (true) {
+                            $row['week']['carried_amount'] > 0 => ['label' => 'Reste de la semaine précédente', 'amount' => -$row['week']['carried_amount']],
+                            $row['week']['carried_amount'] < 0 => ['label' => 'Heures supplémentaires de la semaine précédente', 'amount' => -$row['week']['carried_amount']],
+                            default => null,
+                        },
                     ])),
                     default => [
                         ['label' => 'Coût des ouvriers', 'amount' => (int) $schedules->sum('workers_amount')],

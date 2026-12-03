@@ -161,7 +161,9 @@ export default function PaymentSchedule({
                                           fcfa(s.commissionAmount),
                                       ],
                                       [
-                                          "Reste reporté de la semaine précédente",
+                                          (s.carriedAmount ?? 0) < 0
+                                              ? "Heures supplémentaires de la semaine précédente"
+                                              : "Reste reporté de la semaine précédente",
                                           fcfa(-(s.carriedAmount ?? 0)),
                                       ],
                                       [

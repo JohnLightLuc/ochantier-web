@@ -146,13 +146,14 @@ class AttendanceTest extends PromoterTestCase
             ->assertJsonPath('data.stats', ['present' => 1, 'total' => 3, 'absent' => 2, 'pending' => 0])
             ->assertJsonPath('data.can_validate', true)
             ->json('data');
-        $this->assertSame('Montant de la journée : '.number_format($kouame->promoter_daily_rate, 0, ',', "\u{00A0}")."\u{00A0}FCFA", $sheet['validation_hint']);
+        // 8 h 35 : 35 min d’heures supplémentaires payées (seuil de 30 min), 25 000 × 515 / 480.
+        $this->assertSame('Montant de la journée : '.number_format(26823, 0, ',', "\u{00A0}")."\u{00A0}FCFA", $sheet['validation_hint']);
 
         $this->postJson("/api/v1/promoter/sites/{$this->site->id}/attendance/{$date}/validate")
             ->assertOk()
             ->assertJsonPath('message', 'Journée du '.today()->locale('fr')->translatedFormat('j M').' validée')
             ->assertJsonPath('data.validated', true)
-            ->assertJsonPath('data.amount', $kouame->promoter_daily_rate)
+            ->assertJsonPath('data.amount', 26823)
             ->assertJsonPath('data.rows.0.actions', []);
 
         $this->assertSame(WorkDayStatus::Valide, WorkDay::query()->where('assignment_id', $kouame->id)->sole()->status);
