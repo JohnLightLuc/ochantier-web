@@ -73,6 +73,18 @@ class WeeklyPrepaidPayoutTest extends PromoterTestCase
         $this->assertSame(37500, $payout->gross_amount);
     }
 
+    public function test_overtime_is_paid_to_the_worker(): void
+    {
+        $this->confirmSite();
+        $this->workDay(0, ['Kouamé Koffi' => 600, 'Touré Ali' => 480, 'Serge Aka' => 480]);
+
+        // 10 h : 25 000 × 600 / 480 facturés, 22 700 × 600 / 480 reversés.
+        $this->as($this->preparer)->getJson('/api/v1/admin/payouts/payable?search=Kouamé')->assertOk()
+            ->assertJsonPath('data.0.worked_minutes', 600)
+            ->assertJsonPath('data.0.gross_amount', 31250)
+            ->assertJsonPath('data.0.net_amount', 28375);
+    }
+
     public function test_the_final_remainder_of_a_prepaid_mission_becomes_a_refund(): void
     {
         $this->confirmSite();

@@ -64,7 +64,7 @@ class WeeklyBudget
     }
 
     /**
-     * Consommé d’une semaine : journées validées au prorata des minutes pointées (plafonnées à une journée normale),
+     * Consommé d’une semaine : journées validées au taux horaire des minutes payées (heures supplémentaires comprises),
      * plus la commission figée de la mission.
      */
     public function consumed(PaymentSchedule $schedule): int

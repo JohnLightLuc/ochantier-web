@@ -395,8 +395,8 @@ class SiteAttendance
      * Tarif journalier de l’ouvrier : prix promoteur, ou tarif convenu par l’entrepreneur pour son équipe.
      */
     /**
-     * Montant d’une journée pointée : le tarif plein, ou au prorata des minutes travaillées (journée de 8 h) pour une
-     * mission payée à la semaine d’avance.
+     * Montant d’une journée pointée : le tarif plein, ou au taux horaire des minutes payées (journée de 8 h, heures
+     * supplémentaires comprises) pour une mission payée à la semaine d’avance.
      */
     public function dayAmount(Assignment $assignment, WorkDay $day): int
     {

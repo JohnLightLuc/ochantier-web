@@ -82,6 +82,22 @@ class SettingsAdminTest extends PromoterTestCase
         $this->postJson('/api/v1/admin/settings/values', ['key' => 'payments.weekly_reminder_weekday', 'value' => 8, 'reason' => 'Jour inexistant'])->assertUnprocessable()->assertJsonValidationErrors('value');
     }
 
+    public function test_the_overtime_settings_are_listed_with_the_attendance_and_applied(): void
+    {
+        $fields = collect($this->as($this->super)->getJson('/api/v1/admin/settings')->assertOk()->json('data.groups'))
+            ->firstWhere('title', 'Pointage')['fields'];
+        $keys = collect($fields)->pluck('key');
+
+        $this->assertContains('attendance.normal_day_minutes', $keys);
+        $this->assertContains('attendance.overtime_threshold_minutes', $keys);
+        $this->assertContains('attendance.max_day_minutes', $keys);
+
+        $this->postJson('/api/v1/admin/settings/values', ['key' => 'attendance.overtime_threshold_minutes', 'value' => 0, 'reason' => 'Toute minute comptée'])->assertOk();
+        $this->postJson('/api/v1/admin/settings/values', ['key' => 'attendance.max_day_minutes', 'value' => 400, 'reason' => 'Sous la journée normale'])->assertUnprocessable()->assertJsonValidationErrors('value');
+
+        $this->assertSame(490, app(PricingRules::class)->paidMinutes(490));
+    }
+
     public function test_values_are_validated(): void
     {
         $url = '/api/v1/admin/settings/values';

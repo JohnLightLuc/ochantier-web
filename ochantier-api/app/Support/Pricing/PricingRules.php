@@ -84,13 +84,44 @@ class PricingRules
     }
 
     /**
-     * Montant d’une journée au prorata des minutes pointées, plafonné à une journée normale ; arrondi au franc.
+     * Dépassement d’une journée normale à partir duquel les heures supplémentaires sont payées (minutes, Paramètres).
+     */
+    public function overtimeThresholdMinutes(): int
+    {
+        return max(0, (int) (Setting::query()->whereKey('attendance.overtime_threshold_minutes')->value('value') ?? 30));
+    }
+
+    /**
+     * Durée maximale payée pour une journée (minutes, Paramètres) ; jamais moins qu’une journée normale.
+     */
+    public function maxDayMinutes(): int
+    {
+        return max($this->normalDayMinutes(), (int) (Setting::query()->whereKey('attendance.max_day_minutes')->value('value') ?? 720));
+    }
+
+    /**
+     * Minutes payées d’une journée : les minutes manquantes sont déduites ; au-delà d’une journée normale, les heures
+     * supplémentaires comptent dès que le dépassement atteint le seuil, dans la limite de la durée maximale.
+     */
+    public function paidMinutes(?int $workedMinutes): int
+    {
+        $minutes = max(0, $workedMinutes ?? 0);
+        $normal = $this->normalDayMinutes();
+
+        return match (true) {
+            $minutes < $normal => $minutes,
+            $minutes - $normal < $this->overtimeThresholdMinutes() => $normal,
+            default => min($minutes, $this->maxDayMinutes()),
+        };
+    }
+
+    /**
+     * Montant d’une journée au taux horaire du tarif journalier (journée normale = tarif) pour les minutes payées,
+     * heures supplémentaires comprises ; arrondi au franc.
      */
     public function dayAmount(int $dailyRate, ?int $workedMinutes): int
     {
-        $normal = $this->normalDayMinutes();
-
-        return (int) round($dailyRate * min(max(0, $workedMinutes ?? 0), $normal) / $normal);
+        return (int) round($dailyRate * $this->paidMinutes($workedMinutes) / $this->normalDayMinutes());
     }
 
     /**
@@ -99,8 +130,12 @@ class PricingRules
     public function dayAmountSql(string $rateColumn, string $minutesColumn): string
     {
         $normal = $this->normalDayMinutes();
+        $threshold = $this->overtimeThresholdMinutes();
+        $max = $this->maxDayMinutes();
+        $minutes = "greatest(coalesce({$minutesColumn}, 0), 0)";
+        $paid = "case when {$minutes} < {$normal} then {$minutes} when {$minutes} - {$normal} < {$threshold} then {$normal} else least({$minutes}, {$max}) end";
 
-        return "round(({$rateColumn}) * least(greatest(coalesce({$minutesColumn}, 0), 0), {$normal})::numeric / {$normal})";
+        return "round(({$rateColumn}) * ({$paid})::numeric / {$normal})";
     }
 
     /**
