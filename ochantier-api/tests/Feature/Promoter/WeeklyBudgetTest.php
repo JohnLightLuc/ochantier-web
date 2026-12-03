@@ -7,8 +7,8 @@ use App\Models\PaymentSchedule;
 use Carbon\CarbonImmutable;
 
 /**
- * Semaine payée d’avance : le consommé suit les heures pointées (journée de 8 h), le reste d’une semaine close est
- * déduit de la semaine suivante non payée.
+ * Semaine payée d’avance : le consommé suit les heures pointées (journée de 8 h, heures supplémentaires comprises),
+ * le reste d’une semaine close est déduit de la semaine suivante non payée.
  *
  * Vendredi 4 décembre 2026 : chantier du mercredi 9 au vendredi 25 (17 jours). Semaine 1 du 9 au 13 (5 jours),
  * semaine 2 du 14 au 20 (7 jours), semaine 3 du 21 au 25 (5 jours). Tarifs promoteur : Kouamé 25 000, Touré 26 000
@@ -38,7 +38,7 @@ class WeeklyBudgetTest extends PromoterTestCase
         foreach (range(0, 3) as $day) {
             $this->workDay($day, ['Kouamé Koffi' => 360, 'Touré Ali' => 360, 'Serge Aka' => 360]);
         }
-        // Dimanche : Touré absent, Serge 10 h comptées comme une journée.
+        // Dimanche : Touré absent, Serge 10 h (2 h supplémentaires).
         $this->workDay(4, ['Kouamé Koffi' => 480, 'Touré Ali' => null, 'Serge Aka' => 600]);
 
         // Maçons : 51 000 × 0,75 × 4 + 25 000 = 178 000, + 8 % = 192 240 consommés sur 275 400 → reste 83 160.
@@ -47,11 +47,11 @@ class WeeklyBudgetTest extends PromoterTestCase
         $this->assertSame(-83160, $second->adjustment_amount);
         $this->assertSame(385560 - 83160, $second->amount_due);
 
-        // Peintre : 18 000 × 0,75 × 4 + 18 000 = 72 000, + 8 % = 77 760 consommés sur 97 200 → reste 19 440.
+        // Peintre : 18 000 × 0,75 × 4 + 22 500 = 76 500, + 8 % = 82 620 consommés sur 97 200 → reste 14 580.
         [$first, $second] = $this->weeks('peintre');
-        $this->assertSame(77760, $first->consumed_amount);
-        $this->assertSame(-19440, $second->adjustment_amount);
-        $this->assertSame(136080 - 19440, $second->amount_due);
+        $this->assertSame(82620, $first->consumed_amount);
+        $this->assertSame(-14580, $second->adjustment_amount);
+        $this->assertSame(136080 - 14580, $second->amount_due);
     }
 
     public function test_full_days_leave_nothing_to_carry(): void
@@ -59,7 +59,8 @@ class WeeklyBudgetTest extends PromoterTestCase
         $this->confirmSite();
 
         foreach (range(0, 4) as $day) {
-            $this->workDay($day, ['Kouamé Koffi' => 480, 'Touré Ali' => 540, 'Serge Aka' => 480]);
+            // Touré : 25 min de plus, sous le seuil des heures supplémentaires.
+            $this->workDay($day, ['Kouamé Koffi' => 480, 'Touré Ali' => 505, 'Serge Aka' => 480]);
         }
 
         foreach (['macon', 'peintre'] as $trade) {
