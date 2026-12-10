@@ -51,13 +51,12 @@ export default function Sidebar({ modules, currentKey, collapsed, onToggle }: Pr
             }}
         >
             {collapsed ? (
-                <div style={{ textAlign: 'center', fontWeight: 'var(--fw-black)', fontSize: 'var(--fs-4xl)', lineHeight: 1, color: 'var(--c-accent)', padding: 'var(--space-1) 0 var(--space-8)' }}>O’</div>
+                <div style={{ display: 'flex', justifyContent: 'center', padding: 'var(--space-1) 0 var(--space-8)' }}>
+                    <img src="/images/icone-clair.webp" alt="O’CHANTIER" width={40} height={40} style={{ display: 'block' }} />
+                </div>
             ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: 'var(--space-1) 0 var(--space-6)' }}>
-                    <div style={{ fontWeight: 'var(--fw-black)', fontSize: 'var(--fs-logo)', lineHeight: 1, letterSpacing: '-.5px', whiteSpace: 'nowrap' }}>
-                        <span style={{ color: 'var(--c-accent)' }}>O’</span>
-                        <span style={{ color: 'var(--c-brand-green)' }}>CHANTIER</span>
-                    </div>
+                    <img src="/images/logo-clair.webp" alt="O’CHANTIER" width={190} height={28} style={{ display: 'block' }} />
                     <div style={{ fontWeight: 'var(--fw-semibold)', fontSize: 'var(--fs-xs)', letterSpacing: '.45em', marginTop: 'var(--space-1_5)', paddingLeft: '.45em' }}>ADMIN</div>
                 </div>
             )}

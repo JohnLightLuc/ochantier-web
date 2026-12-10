@@ -95,6 +95,8 @@ class NotificationTest extends PromoterTestCase
 
     public function test_daily_reminders_announce_due_and_late_payments_and_days_to_validate(): void
     {
+        // Échéancier à l’acompte X : les semaines payées d’avance ont leurs propres rappels.
+        config(['services.payments.weekly_prepaid' => false]);
         $this->confirmSite();
         $due = CarbonImmutable::parse(PaymentSchedule::query()->where('amount_paid', 0)->min('due_date'));
         $amount = (int) PaymentSchedule::query()->whereDate('due_date', $due)->sum('amount_due');
@@ -120,6 +122,20 @@ class NotificationTest extends PromoterTestCase
         $this->artisan('ochantier:promoter-reminders')->assertSuccessful();
 
         $this->assertSame('Journée à valider · Résidence Les Palmiers', Notification::query()->where('event_code', 'attendance.pending')->sole()->title);
+    }
+
+    public function test_a_week_paid_in_advance_gets_its_own_reminder_instead_of_the_generic_one(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-04 09:00'));
+        $this->actingAsPromoter($this->promoter);
+        $this->confirmSite();
+
+        // Samedi 12 : la semaine 2 est due demain dimanche.
+        $this->travelTo(CarbonImmutable::parse('2026-12-12 08:00'));
+        $this->artisan('ochantier:promoter-reminders')->expectsOutput('1 rappel(s) d’échéance, 0 retard(s) de paiement, 0 journée(s) à valider.')->assertSuccessful();
+
+        $this->assertFalse(Notification::query()->where('event_code', 'payment.due')->exists());
+        $this->assertSame('Semaine à régler avant lundi · Résidence Les Palmiers', Notification::query()->where('event_code', 'payment.week')->sole()->title);
     }
 
     public function test_the_unread_count_feeds_the_bell_badge_and_follows_the_reads(): void

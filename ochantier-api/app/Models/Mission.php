@@ -26,7 +26,7 @@ class Mission extends Model
         'reference', 'need_id', 'site_id', 'pricing_snapshot_id', 'status', 'planned_start_date', 'planned_end_date',
         'planned_days', 'actual_start_date', 'actual_end_date', 'terms_consent_id', 'deposit_paid_at', 'confirmed_at',
         'activated_by_admin_id', 'validated_days', 'calendar_progress', 'business_progress', 'closed_at',
-        'closed_by_admin_id', 'cancellation_reason', 'contractor_id',
+        'closed_by_admin_id', 'cancellation_reason', 'contractor_id', 'weekly_prepaid', 'payment_paused_at',
     ];
 
     /**
@@ -47,6 +47,8 @@ class Mission extends Model
             'calendar_progress' => 'decimal:2',
             'business_progress' => 'decimal:2',
             'closed_at' => 'datetime',
+            'weekly_prepaid' => 'boolean',
+            'payment_paused_at' => 'datetime',
         ];
     }
 

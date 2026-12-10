@@ -15,9 +15,11 @@
 <meta property="og:title" content="{{ $seo['title'] }}">
 <meta property="og:description" content="{{ $seo['description'] }}">
 <meta property="og:image" content="{{ $shareImage }}">
-<link rel="icon" type="image/webp" href="assets/mono-couleur.webp">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/webp" href="assets/icone.webp">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://unpkg.com" crossorigin>
-<link rel="preload" as="image" href="assets/logo-couleur.webp">
+<link rel="preload" as="image" href="assets/logo-clair.webp">
 <meta name="csrf-token" content="{{ csrf_token() }}">
 <script>window.OCH_SITE = {!! json_encode($site, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) !!};</script>
 <script src="{{ asset('support.js') }}"></script>
@@ -96,7 +98,7 @@ textarea.f-inp{resize:vertical}
   <div ref="{{ coverStripeRef }}" style="position:absolute;left:0;right:0;top:0;height:12px;background:repeating-linear-gradient(-45deg,#FAB82A 0 14px,#14261F 14px 28px);background-size:39.6px 39.6px"></div>
   <div style="position:relative;height:100%;display:flex;flex-direction:column;justify-content:space-between;padding:clamp(36px,5vw,64px) clamp(24px,5vw,64px)">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
-      <img src="{{ logoSrc }}" alt="O'CHANTIER" style="width:clamp(130px,14vw,180px);display:block">
+      <img src="{{ logoDarkSrc }}" alt="O'CHANTIER" style="width:clamp(130px,14vw,180px);display:block">
       <div style="display:flex;align-items:center;gap:10px;font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#CFEDE0"><span ref="{{ liveDotRef }}" style="width:8px;height:8px;border-radius:50%;background:#3EB884"></span>{{ C.cover.live }}</div>
     </div>
     <div ref="{{ coverContentRef }}" style="display:flex;flex-direction:column;gap:clamp(20px,3vw,32px);max-width:1100px">
@@ -307,7 +309,7 @@ textarea.f-inp{resize:vertical}
                 <div data-radar="1" style="position:absolute;inset:0;border-radius:50%;border:2px solid #2FB57E"></div>
                 <div data-radar="2" style="position:absolute;inset:0;border-radius:50%;border:2px solid #2FB57E"></div>
                 <div data-radar="3" style="position:absolute;inset:0;border-radius:50%;border:2px solid #2FB57E"></div>
-                <div style="position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:#0E4A3A;display:flex;align-items:center;justify-content:center"><img src="assets/mono-couleur.webp" alt="" style="width:26px;display:block"></div>
+                <div style="position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:#0E4A3A;display:flex;align-items:center;justify-content:center"><img src="assets/icone-clair.webp" alt="" style="width:34px;display:block"></div>
               </div>
               <div><div style="font-size:18px;font-weight:800">Recherche d’ouvriers</div><div style="font-size:13px;color:#6B7570;margin-top:6px;line-height:1.5">{{ totalLabel }} · {{ cur.city }}<br>Contact des profils disponibles…</div></div>
             </div>
@@ -497,7 +499,7 @@ textarea.f-inp{resize:vertical}
 <footer style="background:#14261F;color:#CFEDE0">
   <div style="max-width:1240px;margin:0 auto;padding:48px clamp(20px,4vw,48px) 32px;display:flex;flex-direction:column;gap:40px">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:32px;flex-wrap:wrap">
-      <div style="display:flex;flex-direction:column;gap:14px"><img src="{{ logoSrc }}" loading="lazy" decoding="async" width="600" height="86" alt="O'CHANTIER" style="width:min(100%,300px);height:auto;display:block"><span style="font-size:14px;color:#9FDBC2">{{ C.footer.slogan }}</span></div>
+      <div style="display:flex;flex-direction:column;gap:14px"><img src="{{ logoDarkSrc }}" loading="lazy" decoding="async" width="1200" height="179" alt="O'CHANTIER" style="width:min(100%,300px);height:auto;display:block"><span style="font-size:14px;color:#9FDBC2">{{ C.footer.slogan }}</span></div>
       <div style="display:flex;gap:48px;flex-wrap:wrap;font-size:14px;line-height:2">
         <div style="display:flex;flex-direction:column"><span style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.12em;color:#FAB82A">ENTREPRISES</span><a href="#accueil" style="color:#F8F7F3">Démo</a><a href="#solution" style="color:#F8F7F3">La solution</a><a href="#paiement" style="color:#F8F7F3">Paiement</a><a href="#tarifs" style="color:#F8F7F3">Tarifs</a></div>
         <div style="display:flex;flex-direction:column"><span style="font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.12em;color:#FAB82A">OUVRIERS</span><a href="#carte" style="color:#F8F7F3">Chantiers près de vous</a><a href="#carte" onClick="{{ openFormLink }}" style="color:#F8F7F3">Devenir ouvrier</a><a href="#telecharger" style="color:#F8F7F3">Télécharger l’app</a></div>
@@ -703,6 +705,7 @@ class Component extends DCLogic {
     const siteVals = {
       C, L, hasCover: this.hasCover,
       logoSrc: this.fileUrl(C.header.logo, 'assets/logo-couleur.webp'),
+      logoDarkSrc: this.fileUrl(C.header.logo, 'assets/logo-clair.webp'),
       qrSrc: this.fileUrl(C.app.qr, 'assets/qr-code.png'),
       navLinks: (C.header.nav || []).filter(n => !hidden.includes(n.section)).map(n => ({ label: n.label, href: anchor(n.section) })),
       demoTitle: hi >= 0 ? { before: dt.slice(0, hi), word: hw, after: dt.slice(hi + hw.length), has: true } : { before: dt, word: '', after: '', has: false },

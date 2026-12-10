@@ -104,6 +104,8 @@ class PlatformRulesSeeder extends Seeder
         'attendance.required_proofs' => [['photo', 'localisation', 'signature'], 'Preuves exigées à chaque pointage.'],
         'attendance.auto_close_time' => ['23:59', 'Heure de clôture automatique d’une journée non clôturée.'],
         'payments.dual_validation_threshold' => [1000000, 'Montant (XOF) à partir duquel un paiement requiert deux validations.'],
+        'payments.weekly_grace_days' => [2, 'Jours de pause d’un chantier dont la semaine n’est pas payée avant son arrêt.'],
+        'payments.weekly_reminder_weekday' => [4, 'Jour (1 = lundi … 7 = dimanche) à partir duquel le promoteur est relancé chaque jour pour la semaine suivante.'],
     ];
 
     /**

@@ -61,6 +61,8 @@ class PromoterNotifier
         'payment.succeeded' => ['tab' => 'paiements', 'alert' => 'paiements', 'ability' => 'payments.manage', 'priority' => Priority::Normale, 'sms' => false],
         'payment.due' => ['tab' => 'paiements', 'alert' => 'paiements', 'ability' => 'payments.manage', 'priority' => Priority::Normale, 'sms' => false],
         'payment.late' => ['tab' => 'paiements', 'alert' => 'paiements', 'ability' => 'payments.manage', 'priority' => Priority::Haute, 'sms' => true],
+        'payment.week' => ['tab' => 'paiements', 'alert' => 'paiements', 'ability' => 'payments.manage', 'priority' => Priority::Haute, 'sms' => false],
+        'payment.paused' => ['tab' => 'paiements', 'alert' => 'paiements', 'ability' => 'payments.manage', 'priority' => Priority::Haute, 'sms' => true],
         'payment.regularisation' => ['tab' => 'paiements', 'alert' => 'paiements', 'ability' => 'payments.manage', 'priority' => Priority::Haute, 'sms' => false],
         'payment.refunded' => ['tab' => 'paiements', 'alert' => null, 'ability' => 'payments.manage', 'priority' => Priority::Normale, 'sms' => false],
         'dispute.updated' => ['tab' => 'chantiers', 'alert' => null, 'ability' => 'claims.manage', 'priority' => Priority::Haute, 'sms' => false],
@@ -276,6 +278,9 @@ class PromoterNotifier
                 'payment.late:'.$row['site']->id.':'.$row['due']->toDateString()) > 0 ? 1 : 0;
         }
 
+        // Semaines payées d’avance : un rappel par jour à partir du jeudi, compté avec les échéances.
+        $counts['due'] += app(WeeklyPayments::class)->remind($today);
+
         $pending = WorkDay::query()
             ->whereDate('work_date', $today->subDay())
             ->whereNull('validated_at')
@@ -421,6 +426,7 @@ class PromoterNotifier
             ->whereNotNull('due_date')
             ->whereDate('due_date', $operator, $date)
             ->whereKeyNot($covered)
+            ->whereDoesntHave('mission', fn ($query) => $query->where('weekly_prepaid', true))
             ->with('mission.site.promoterProfile')
             ->get();
 
@@ -449,7 +455,7 @@ class PromoterNotifier
             'site' => $notification->data['site'] ?? null,
             'tag' => match (true) {
                 $paid => ['label' => 'Acompte réglé', 'tone' => 'positive'],
-                $notification->event_code === 'payment.late' => ['label' => 'Action requise', 'tone' => 'negative'],
+                in_array($notification->event_code, ['payment.late', 'payment.paused'], true) => ['label' => 'Action requise', 'tone' => 'negative'],
                 default => null,
             },
             'actions' => $awaiting ? ['voir_offre', 'payer_acompte'] : [],

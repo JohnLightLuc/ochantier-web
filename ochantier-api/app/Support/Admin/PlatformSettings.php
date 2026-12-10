@@ -36,6 +36,8 @@ class PlatformSettings
     public const FIELDS = [
         'payments.dual_validation_threshold' => ['Paiements', 'Seuil de troisième validation d’un remboursement', 'int', 1000, 1000000000, 'FCFA'],
         'payments.flexible_min_amount' => ['Paiements', 'Montant minimal d’un paiement en plusieurs fois', 'int', 1000, 100000000, 'FCFA'],
+        'payments.weekly_reminder_weekday' => ['Paiements', 'Relance quotidienne de la semaine suivante à partir du jour (1 = lundi … 7 = dimanche)', 'int', 1, 7, 'jour'],
+        'payments.weekly_grace_days' => ['Paiements', 'Pause d’un chantier dont la semaine n’est pas payée, avant son arrêt', 'int', 0, 14, 'jours'],
         'subscriptions.grace_days' => ['Abonnements', 'Délai de grâce d’une facture d’abonnement impayée (promoteurs)', 'int', 1, 60, 'jours'],
         'subscriptions.invoice_lead_days' => ['Abonnements', 'Émission de la facture de renouvellement avant l’échéance, 0 pour l’émettre à l’échéance (promoteurs)', 'int', 0, 15, 'jours'],
         'proposals.validity_hours' => ['Propositions', 'Validité d’une proposition d’équipe', 'int', 1, 720, 'h'],
@@ -54,6 +56,9 @@ class PlatformSettings
         'attendance.break_minutes' => ['Pointage', 'Pause exclue du temps travaillé', 'int', 0, 240, 'min'],
         'attendance.rounding_minutes' => ['Pointage', 'Arrondi des durées', 'int', 1, 60, 'min'],
         'attendance.min_day_minutes' => ['Pointage', 'Durée au-delà de laquelle la pause est déduite', 'int', 0, 720, 'min'],
+        'attendance.normal_day_minutes' => ['Pointage', 'Durée d’une journée payée au tarif journalier', 'int', 60, 720, 'min'],
+        'attendance.overtime_threshold_minutes' => ['Pointage', 'Dépassement à partir duquel les heures supplémentaires sont payées', 'int', 0, 240, 'min'],
+        'attendance.max_day_minutes' => ['Pointage', 'Durée maximale payée pour une journée', 'int', 480, 1440, 'min'],
         'attendance.zone_tolerance_meters' => ['Pointage', 'Tolérance hors zone', 'int', 0, 5000, 'm'],
         'attendance.gps_precision_meters' => ['Pointage', 'Précision GPS minimale', 'int', 1, 500, 'm'],
         'support.phone' => ['Support', 'Téléphone', 'text'],

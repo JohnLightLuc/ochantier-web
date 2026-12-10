@@ -71,10 +71,7 @@ function BrandPanel() {
             <div style={{ position: 'absolute', right: -180, top: -120, width: 560, height: 900, borderRadius: 'var(--radius-round)', border: '1.5px solid var(--c-accent)', opacity: 0.5, pointerEvents: 'none' }} />
             <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, padding: 'var(--space-12) var(--space-14) var(--space-10)' }}>
                 <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', alignSelf: 'flex-start' }}>
-                    <div style={{ fontWeight: 'var(--fw-black)', fontSize: 'var(--fs-logo-lg)', lineHeight: 1, letterSpacing: '-.5px' }}>
-                        <span style={{ color: 'var(--c-accent)' }}>O’</span>
-                        <span style={{ color: 'var(--c-brand-green)' }}>CHANTIER</span>
-                    </div>
+                    <img src="/images/logo-clair.webp" alt="O’CHANTIER" width={250} height={37} style={{ display: 'block' }} />
                     <div style={{ fontWeight: 'var(--fw-semibold)', fontSize: 'var(--fs-sm)', letterSpacing: '.45em', marginTop: 'var(--space-2)', paddingLeft: '.45em' }}>ADMIN</div>
                 </div>
                 <h1 style={{ margin: 'var(--space-12) 0 0', fontWeight: 'var(--fw-bold)', fontSize: 'var(--fs-display)', lineHeight: 'var(--lh-tight)', letterSpacing: '-1px', maxWidth: 560, textWrap: 'balance' }}>

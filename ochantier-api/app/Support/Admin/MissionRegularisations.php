@@ -19,6 +19,7 @@ use App\Models\Dispute;
 use App\Models\Mission;
 use App\Models\PaymentInstallment;
 use App\Models\PaymentSchedule;
+use App\Support\Pricing\PricingRules;
 use App\Support\Promoter\PromoterNotifier;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -38,7 +39,7 @@ class MissionRegularisations
      */
     private const DUE_DAYS = 7;
 
-    public function __construct(private Refunds $refunds, private PromoterNotifier $notifier) {}
+    public function __construct(private Refunds $refunds, private PromoterNotifier $notifier, private PricingRules $pricing) {}
 
     /**
      * Missions terminées, hors contrats dont le montant reste celui convenu.
@@ -99,11 +100,14 @@ class MissionRegularisations
      */
     public function figures(Mission $mission): array
     {
+        $rate = 'coalesce(a.promoter_daily_rate, a.worker_net_daily_rate, 0)';
+        // Mission payée à la semaine d’avance : chaque journée compte au prorata des minutes pointées.
+        $amount = $mission->weekly_prepaid ? $this->pricing->dayAmountSql($rate, 'd.worked_minutes') : $rate;
         $worked = DB::table('work_days as d')
             ->join('assignments as a', 'a.id', '=', 'd.assignment_id')
             ->where('d.mission_id', $mission->getKey())
             ->where('d.status', WorkDayStatus::Valide->value)
-            ->selectRaw('count(*) as days, coalesce(sum(coalesce(a.promoter_daily_rate, a.worker_net_daily_rate, 0)), 0) as workers')
+            ->selectRaw("count(*) as days, coalesce(sum({$amount}), 0) as workers")
             ->first();
 
         $snapshot = $mission->pricingSnapshot;

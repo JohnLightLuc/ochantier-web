@@ -21,6 +21,14 @@ class PaymentAdminTest extends PromoterTestCase
 {
     use ConfirmedSite;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Échéancier à l’acompte X ; le paiement à la semaine d’avance a ses propres cas.
+        config(['services.payments.weekly_prepaid' => false]);
+    }
+
     private function asAdmin(string $role = 'finance'): static
     {
         return $this->withAccessToken(app(AdminSessions::class)->open(Admin::factory()->role($role)->create(), new DeviceContext('Chrome', null, 'web', null, '127.0.0.1', 'phpunit'))->accessToken);

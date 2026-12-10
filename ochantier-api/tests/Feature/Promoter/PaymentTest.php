@@ -37,6 +37,8 @@ class PaymentTest extends PromoterTestCase
     {
         parent::setUp();
 
+        // Propositions publiées avant le paiement à la semaine : acompte X et échéances payées après coup.
+        config(['services.payments.weekly_prepaid' => false]);
         $this->seed([AdminAccessSeeder::class, PlatformRulesSeeder::class, CommercialOfferSeeder::class]);
         $this->worker('Kouamé Koffi', 'macon', 22700, rating: 4.7);
         $this->worker('Touré Ali', 'macon', 23600, rating: 4.9);

@@ -34,6 +34,11 @@ class ScheduleDetailResource extends ScheduleListResource
             'promoter_commission_amount' => $this->promoter_commission_amount,
             'deposit_deduction_amount' => $this->deposit_deduction_amount,
             'adjustment_amount' => $this->adjustment_amount,
+            // Semaine payée d’avance : ce que la semaine a consommé et le reste de la précédente qui lui est déduit.
+            'mode' => $this->mission->weekly_prepaid ? 'avance' : 'acompte',
+            'consumed_amount' => $this->mission->weekly_prepaid ? $this->consumed_amount : null,
+            // Semaine payée d’avance : > 0 reste de la semaine précédente déduit, < 0 heures supplémentaires ajoutées.
+            'carried_amount' => $this->mission->weekly_prepaid ? -$this->adjustment_amount : null,
             'last_reminder_at' => $this->last_reminder_at?->toIso8601String(),
             'days' => $this->days(),
             'payments' => $this->allocations->map(fn (PaymentAllocation $allocation) => [

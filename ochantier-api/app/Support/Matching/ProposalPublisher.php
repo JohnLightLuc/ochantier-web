@@ -14,7 +14,9 @@ use App\Models\Proposal;
 use App\Models\Setting;
 use App\Models\Suggestion;
 use App\Support\Pricing\PricingRules;
+use App\Support\Pricing\WeeklyPeriods;
 use App\Support\Promoter\PromoterNotifier;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -42,6 +44,12 @@ class ProposalPublisher
             $requested = (int) $needs->whereNotIn('status', [NeedStatus::Annule, NeedStatus::Confirme, NeedStatus::EnCours, NeedStatus::Termine])->sum('headcount');
             $days = (int) $offer->start_date->diffInDays($offer->end_date ?? $offer->start_date) + 1;
             $prices = $suggestions->groupBy('need_id')->map(fn (Collection $items) => $this->pricing->breakdown((int) $items->sum('promoter_daily_rate') * $days));
+            $weekly = (bool) config('services.payments.weekly_prepaid', true);
+            // Paiement à la semaine : le premier paiement est la semaine 1 (lundi → dimanche), commission comprise.
+            $firstWeek = $weekly ? app(WeeklyPeriods::class)->first(CarbonImmutable::parse($offer->start_date), CarbonImmutable::parse($offer->end_date ?? $offer->start_date)) : null;
+            $deposit = $weekly
+                ? (int) $suggestions->groupBy('need_id')->sum(fn (Collection $items) => $this->pricing->breakdown((int) $items->sum('promoter_daily_rate') * $firstWeek['days'])['total'])
+                : (int) $prices->sum('deposit');
 
             $proposal = $offer->proposals()->create([
                 'reference' => sprintf('PR-%s-%04d', now()->format('Y'), DB::scalar("SELECT nextval('proposal_reference_seq')")),
@@ -56,7 +64,8 @@ class ProposalPublisher
                 'workers_amount' => $prices->sum('workers'),
                 'commission_amount' => $prices->sum('commission'),
                 'total_amount' => $prices->sum('total'),
-                'deposit_amount' => $prices->sum('deposit'),
+                'deposit_amount' => $deposit,
+                'weekly_prepaid' => $weekly,
                 'published_by_admin_id' => $admin?->getKey(),
                 'expires_at' => now()->addHours((int) (Setting::query()->whereKey('proposals.validity_hours')->value('value') ?? 48)),
             ]);

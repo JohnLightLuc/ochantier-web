@@ -88,6 +88,8 @@ class ContractorAttendanceTest extends ContractorMarketTestCase
 
         $this->travelTo($this->workDay->setTime(17, 0));
         $this->point($masonRow['assignment_id'], 'depart')->assertCreated();
+        // L’entrepreneur prévient lui-même son équipe : aucun résumé de journée par SMS.
+        $this->assertSame([], collect($this->sms->sent)->filter(fn (array $sms) => str_contains($sms['message'], 'Journée du') || str_contains($sms['message'], 'Marqué absent'))->all());
 
         $this->postJson("/api/v1/contractor/sites/{$this->site}/attendance/{$date}/validate")
             ->assertOk()

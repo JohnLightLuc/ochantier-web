@@ -25,7 +25,7 @@ class PaymentSchedule extends Model
         'reference', 'mission_id', 'schedule_type', 'sequence', 'period_start', 'period_end', 'milestone_id',
         'threshold_percent', 'workers_amount', 'promoter_commission_amount', 'deposit_deduction_amount',
         'adjustment_amount', 'amount_due', 'amount_paid', 'due_date', 'status', 'pricing_snapshot_id',
-        'calculation_details', 'notified_at', 'last_reminder_at',
+        'calculation_details', 'notified_at', 'last_reminder_at', 'consumed_amount',
     ];
 
     /**

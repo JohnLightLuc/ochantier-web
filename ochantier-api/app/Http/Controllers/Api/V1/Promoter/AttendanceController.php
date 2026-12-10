@@ -7,9 +7,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\V1\Promoter\AttendanceAbsenceRequest;
 use App\Http\Requests\V1\Promoter\AttendanceEventRequest;
 use App\Models\Site;
+use App\Models\WorkDay;
 use App\Support\ApiResponse;
 use App\Support\Contractor\ContractorTeam;
 use App\Support\Promoter\SiteAttendance;
+use App\Support\Promoter\WorkerDaySummary;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,7 +23,7 @@ use Illuminate\Validation\ValidationException;
  */
 class AttendanceController extends Controller
 {
-    public function __construct(private SiteAttendance $attendance) {}
+    public function __construct(private SiteAttendance $attendance, private WorkerDaySummary $summary) {}
 
     /**
      * Feuille de pointage d’une journée (date=AAAA-MM-JJ, aujourd’hui par défaut).
@@ -47,6 +49,10 @@ class AttendanceController extends Controller
 
         [$event, $created] = $this->attendance->record($site, $request->user(), $request->validated(), $request->file('photo'), $request->file('signature'));
         $time = CarbonImmutable::parse($event->device_recorded_at ?? $event->recorded_at)->setTimezone(config('app.timezone'))->format('H:i');
+
+        if ($created && $event->event_type === AttendanceEventType::Depart) {
+            $this->summary->departure(WorkDay::query()->where('departure_event_id', $event->getKey())->firstOrFail());
+        }
 
         return ApiResponse::success(
             $this->attendance->day($site, CarbonImmutable::parse($event->work_date)),

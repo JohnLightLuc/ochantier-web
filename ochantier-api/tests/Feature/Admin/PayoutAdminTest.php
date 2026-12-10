@@ -28,6 +28,14 @@ class PayoutAdminTest extends PromoterTestCase
 {
     use ConfirmedSite;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Échéancier à l’acompte X ; le paiement à la semaine d’avance a ses propres cas.
+        config(['services.payments.weekly_prepaid' => false]);
+    }
+
     private Admin $preparer;
 
     private Admin $approver;

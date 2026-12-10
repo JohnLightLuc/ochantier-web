@@ -24,6 +24,8 @@ class ReservationTest extends PromoterTestCase
     {
         parent::setUp();
 
+        // Libellés de l’acompte X ; ceux de la semaine payée d’avance sont vérifiés dans WeeklyPrepaidPaymentTest.
+        config(['services.payments.weekly_prepaid' => false]);
         $this->seed([AdminAccessSeeder::class, PlatformRulesSeeder::class]);
         $this->worker('Kouamé Koffi', 'macon', 22700, rating: 4.7);
         $this->worker('Touré Ali', 'macon', 23600, rating: 4.9);

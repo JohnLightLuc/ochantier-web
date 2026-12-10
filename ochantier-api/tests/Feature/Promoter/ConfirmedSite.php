@@ -63,7 +63,7 @@ trait ConfirmedSite
             'address' => 'Angré, Abidjan',
             'location' => ['latitude' => 5.37214, 'longitude' => -3.95823],
             'planned_start_date' => now()->addDays(5)->toDateString(),
-            'planned_end_date' => now()->addDays(14)->toDateString(),
+            'planned_end_date' => now()->addDays(4 + $this->siteDays())->toDateString(),
         ])->assertOk();
         $this->putJson("/api/v1/promoter/sites/{$site['id']}/offer", ['type' => 'journaliere', 'needs' => [
             ['trade_id' => $this->trade('macon')->id, 'headcount' => 2, 'daily_rate' => 25000],
@@ -73,6 +73,14 @@ trait ConfirmedSite
 
         $this->site = Site::query()->findOrFail($site['id']);
         $this->startDate = CarbonImmutable::today()->addDays(5);
+    }
+
+    /**
+     * Durée du chantier en jours (10 par défaut).
+     */
+    protected function siteDays(): int
+    {
+        return 10;
     }
 
     /**
@@ -135,5 +143,37 @@ trait ConfirmedSite
             'current_period_start' => today(),
             'current_period_end' => today()->addMonth()->subDay(),
         ]);
+    }
+
+    /**
+     * Pointe et valide une journée du chantier (jour $offset depuis le démarrage). Minutes nettes par ouvrier, null
+     * pour une absence. Le pointage se fait le jour même, sauf si $validatedAt est donné (absences seulement).
+     *
+     * @param  array<string, int|null>  $minutes
+     */
+    protected function workDay(int $offset, array $minutes, ?CarbonImmutable $validatedAt = null): void
+    {
+        $date = $this->startDate->addDays($offset);
+        $this->travelTo($validatedAt ?? $date->setTimeFromTimeString('08:00'));
+        $this->actingAsPromoter($this->promoter);
+        $present = array_filter($minutes, fn (?int $value) => $value !== null);
+        asort($present);
+
+        foreach (array_keys($present) as $name) {
+            $this->point($this->assignmentOf($name))->assertCreated();
+        }
+
+        foreach ($present as $name => $net) {
+            // La pause d’une heure est déduite au-delà de 4 h.
+            $this->travelTo($date->setTimeFromTimeString('08:00')->addMinutes($net + ($net > 240 ? 60 : 0)));
+            $this->actingAsPromoter($this->promoter);
+            $this->point($this->assignmentOf($name), 'depart')->assertCreated();
+        }
+
+        foreach (array_keys(array_diff_key($minutes, $present)) as $name) {
+            $this->postJson("/api/v1/promoter/sites/{$this->site->id}/attendance/absences", ['assignment_id' => $this->assignmentOf($name)->id, 'date' => $date->toDateString()])->assertOk();
+        }
+
+        $this->postJson("/api/v1/promoter/sites/{$this->site->id}/attendance/{$date->toDateString()}/validate")->assertOk();
     }
 }
