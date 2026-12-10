@@ -42,6 +42,7 @@ use App\Http\Controllers\Api\V1\Promoter\ClaimController;
 use App\Http\Controllers\Api\V1\Promoter\ContractorOfferController;
 use App\Http\Controllers\Api\V1\Promoter\DisputeController;
 use App\Http\Controllers\Api\V1\Promoter\HomeController;
+use App\Http\Controllers\Api\V1\Promoter\LaborExpenseController;
 use App\Http\Controllers\Api\V1\Promoter\NotificationController;
 use App\Http\Controllers\Api\V1\Promoter\PaymentController;
 use App\Http\Controllers\Api\V1\Promoter\ProfileController as PromoterProfileController;
@@ -241,6 +242,15 @@ Route::prefix('v1')->name('v1.')->group(function () {
                         ->where('paymentKey', '(proposal|schedule|installment):[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
                         ->name('payments.detail');
                     Route::get('sites/{site}/invoices', [SiteReportController::class, 'invoices'])->name('sites.invoices');
+                    Route::get('sites/{site}/labor-expenses/steps', [LaborExpenseController::class, 'steps'])->name('sites.labor-expenses.steps');
+                    Route::get('sites/{site}/labor-expenses', [LaborExpenseController::class, 'index'])->name('sites.labor-expenses.index');
+                    Route::get('sites/{site}/labor-expenses/report.pdf', [LaborExpenseController::class, 'pdf'])->name('sites.labor-expenses.pdf');
+                });
+
+                // Dépenses par étape : création d’étape et liste type (mêmes rôles que la chronologie).
+                Route::middleware('promoter.can:steps.manage')->group(function () {
+                    Route::post('sites/{site}/labor-expenses/steps', [LaborExpenseController::class, 'storeStep'])->name('sites.labor-expenses.steps.store');
+                    Route::post('sites/{site}/labor-expenses/steps/template', [LaborExpenseController::class, 'applyTemplate'])->name('sites.labor-expenses.steps.template');
                 });
 
                 // Rapport de fin de chantier : tous les rôles ; le bilan financier seulement avec finance.view.
