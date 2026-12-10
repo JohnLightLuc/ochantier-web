@@ -46,13 +46,17 @@ class SiteSteps
         ];
     }
 
-    public function add(Site $site, User $author, string $title): SiteStep
+    /**
+     * @param  array{description?: string|null, planned_start_date?: string|null, planned_end_date?: string|null, labor_budget?: int|null}  $details
+     */
+    public function add(Site $site, User $author, string $title, array $details = []): SiteStep
     {
         $this->ensureEditable($site);
 
         return DB::transaction(fn () => $site->steps()->create([
             'sequence' => ((int) Site::query()->whereKey($site->getKey())->lockForUpdate()->first()->steps()->max('sequence')) + 1,
             'title' => $title,
+            ...$details,
             'status' => SiteStepStatus::AFaire,
             'created_by_user_id' => $author->getKey(),
         ]));
@@ -104,7 +108,7 @@ class SiteSteps
         $step->delete();
     }
 
-    private function ensureEditable(Site $site): void
+    public function ensureEditable(Site $site): void
     {
         if (! in_array($site->status, self::EDITABLE, true)) {
             throw ValidationException::withMessages(['step' => in_array($site->status, [SiteStatus::Termine, SiteStatus::Annule], true)

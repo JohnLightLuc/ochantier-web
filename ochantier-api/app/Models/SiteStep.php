@@ -20,7 +20,7 @@ class SiteStep extends Model
      * @var list<string>
      */
     protected $fillable = [
-        'site_id', 'sequence', 'title', 'status', 'started_at', 'completed_at', 'created_by_user_id', 'completed_by_user_id',
+        'site_id', 'sequence', 'title', 'description', 'planned_start_date', 'planned_end_date', 'labor_budget', 'status', 'started_at', 'completed_at', 'created_by_user_id', 'completed_by_user_id',
     ];
 
     /**
@@ -32,6 +32,9 @@ class SiteStep extends Model
     {
         return [
             'status' => SiteStepStatus::class,
+            'planned_start_date' => 'date',
+            'planned_end_date' => 'date',
+            'labor_budget' => 'integer',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
         ];
