@@ -53,6 +53,7 @@ use App\Http\Controllers\Api\V1\Promoter\ReferralController;
 use App\Http\Controllers\Api\V1\Promoter\ReplacementController;
 use App\Http\Controllers\Api\V1\Promoter\ReservationController;
 use App\Http\Controllers\Api\V1\Promoter\SiteController;
+use App\Http\Controllers\Api\V1\Promoter\SiteDocumentController;
 use App\Http\Controllers\Api\V1\Promoter\SiteMediaController;
 use App\Http\Controllers\Api\V1\Promoter\SiteOfferController;
 use App\Http\Controllers\Api\V1\Promoter\SiteReportController;
@@ -169,6 +170,7 @@ Route::prefix('v1')->name('v1.')->group(function () {
                     Route::get('sites/{site}/attendance', [AttendanceController::class, 'index'])->name('sites.attendance.index');
                     Route::get('sites/{site}/attendance/history', [AttendanceController::class, 'history'])->name('sites.attendance.history');
                     Route::get('sites/{site}/steps', [SiteStepController::class, 'index'])->name('sites.steps.index');
+                    Route::get('documents', [SiteDocumentController::class, 'index'])->name('documents.index');
                     Route::get('sites/{site}/quote-request', [QuoteRequestController::class, 'show'])->name('sites.quote-request.show');
                     Route::get('sites/{site}/contractor-offers', [ContractorOfferController::class, 'index'])->name('sites.contractor-offers.index');
                     Route::get('replacements/{replacement}', [ReplacementController::class, 'show'])->name('replacements.show');
