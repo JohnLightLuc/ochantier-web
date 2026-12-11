@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers\Api\V1\Contractor;
 
+use App\Enums\SiteStepStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Site;
 use App\Models\SiteStep;
 use App\Support\ApiResponse;
 use App\Support\Contractor\ContractorSites;
+use App\Support\IdempotentRequest;
 use App\Support\Promoter\SiteSteps;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,7 +21,7 @@ use Illuminate\Validation\Rule;
  */
 class SiteController extends Controller
 {
-    public function __construct(private ContractorSites $sites, private SiteSteps $steps) {}
+    public function __construct(private ContractorSites $sites, private SiteSteps $steps, private IdempotentRequest $idempotency) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -81,6 +83,23 @@ class SiteController extends Controller
         $this->steps->complete($this->step($site, $step), $request->user());
 
         return ApiResponse::success($this->sites->timeline($site), 'Étape validée');
+    }
+
+    /**
+     * « Annuler » la dernière transition (24 h) : from_status = statut affiché par l’application ; en-tête
+     * Idempotency-Key conseillé.
+     */
+    public function revertStep(Request $request, string $contractorSite, string $step): JsonResponse
+    {
+        $from = SiteStepStatus::from($request->validate(SiteSteps::REVERT_RULES, SiteSteps::REVERT_MESSAGES)['from_status']);
+        $site = $this->site($request, $contractorSite);
+        $model = $this->step($site, $step);
+
+        return $this->idempotency->handle('contractor_steps.revert:'.$model->id, $request->header('Idempotency-Key'), $request->user(), ['from_status' => $from->value], function () use ($site, $model, $from): JsonResponse {
+            $this->steps->revert($model, $from);
+
+            return ApiResponse::success($this->sites->timeline($site), $from === SiteStepStatus::Validee ? 'Validation annulée' : 'Démarrage annulé');
+        });
     }
 
     public function destroyStep(Request $request, string $contractorSite, string $step): JsonResponse

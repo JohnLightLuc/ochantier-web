@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Api\V1\Promoter;
 
+use App\Enums\SiteStepStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Site;
 use App\Models\SiteStep;
+use App\Support\IdempotentRequest;
 use App\Support\Promoter\SiteSteps;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,7 +16,7 @@ use Illuminate\Http\Request;
  */
 class SiteStepController extends Controller
 {
-    public function __construct(private SiteSteps $steps) {}
+    public function __construct(private SiteSteps $steps, private IdempotentRequest $idempotency) {}
 
     public function index(Site $site): JsonResponse
     {
@@ -44,6 +46,24 @@ class SiteStepController extends Controller
         $this->steps->complete($step, $request->user());
 
         return response()->json(['data' => $this->steps->summary($site), 'message' => 'Étape validée : '.$step->title]);
+    }
+
+    /**
+     * « Annuler » la dernière transition (24 h) : from_status = statut affiché par l’application ; en-tête
+     * Idempotency-Key conseillé.
+     */
+    public function revert(Request $request, Site $site, SiteStep $step): JsonResponse
+    {
+        $from = SiteStepStatus::from($request->validate(SiteSteps::REVERT_RULES, SiteSteps::REVERT_MESSAGES)['from_status']);
+
+        return $this->idempotency->handle('steps.revert:'.$step->id, $request->header('Idempotency-Key'), $request->user(), ['from_status' => $from->value], function () use ($site, $step, $from): JsonResponse {
+            $this->steps->revert($step, $from);
+
+            return response()->json([
+                'data' => $this->steps->summary($site),
+                'message' => ($from === SiteStepStatus::Validee ? 'Validation annulée : ' : 'Démarrage annulé : ').$step->title,
+            ]);
+        });
     }
 
     public function destroy(Site $site, SiteStep $step): JsonResponse
