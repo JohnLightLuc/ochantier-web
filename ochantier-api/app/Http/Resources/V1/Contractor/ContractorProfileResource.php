@@ -59,6 +59,7 @@ class ContractorProfileResource extends Resource
                 'email' => $this->email,
                 'city' => $this->city?->only(['id', 'name']),
                 'address' => $this->address,
+                'location' => $this->location,
             ],
             'activity' => [
                 'trades' => $this->trades->sortBy('sort_order')->map->only(['id', 'code', 'label'])->values(),

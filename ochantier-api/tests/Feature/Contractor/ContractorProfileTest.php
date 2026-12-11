@@ -230,6 +230,74 @@ class ContractorProfileTest extends ContractorTestCase
             ->assertJsonPath('data.name', 'Koffi BTP');
     }
 
+    public function test_the_headquarters_address_can_be_located_on_the_map(): void
+    {
+        $this->postJson('/api/v1/contractor/profile', [
+            'kind' => 'entreprise',
+            'legal_name' => 'Koffi BTP Services',
+            'legal_form' => 'SARL',
+            'city_id' => $this->city(),
+            'address' => 'Plateau, avenue Chardy',
+            'latitude' => 5.3226,
+            'longitude' => -4.0197,
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.contact.address', 'Plateau, avenue Chardy')
+            ->assertJsonPath('data.contact.location', ['latitude' => 5.3226, 'longitude' => -4.0197]);
+
+        $this->patchJson('/api/v1/contractor/profile', ['address' => 'Marcory, zone 4'])
+            ->assertOk()
+            ->assertJsonPath('data.contact.address', 'Marcory, zone 4')
+            ->assertJsonPath('data.contact.location', ['latitude' => 5.3226, 'longitude' => -4.0197]);
+
+        $this->patchJson('/api/v1/contractor/profile', ['address' => 'Marcory, zone 4', 'latitude' => '5.2987', 'longitude' => '-3.9811'])
+            ->assertOk()
+            ->assertJsonPath('data.contact.location', ['latitude' => 5.2987, 'longitude' => -3.9811]);
+        $this->assertSame(['latitude' => 5.2987, 'longitude' => -3.9811], Contractor::query()->sole()->location);
+
+        $this->patchJson('/api/v1/contractor/profile', ['latitude' => null, 'longitude' => null])
+            ->assertOk()
+            ->assertJsonPath('data.contact.location', null);
+        $this->assertNull(Contractor::query()->sole()->location);
+    }
+
+    public function test_headquarters_coordinates_go_together_and_stay_within_bounds(): void
+    {
+        $this->postJson('/api/v1/contractor/profile', ['kind' => 'entreprise', 'legal_name' => 'Koffi BTP Services', 'legal_form' => 'SARL'])
+            ->assertCreated()
+            ->assertJsonPath('data.contact.location', null);
+
+        $this->patchJson('/api/v1/contractor/profile', ['latitude' => 5.3226])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.longitude.0', 'Position GPS incomplète.');
+        $this->patchJson('/api/v1/contractor/profile', ['longitude' => -4.0197])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.latitude.0', 'Position GPS incomplète.');
+        $this->patchJson('/api/v1/contractor/profile', ['latitude' => null, 'longitude' => -4.0197])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.latitude.0', 'Position GPS incomplète.');
+        $this->patchJson('/api/v1/contractor/profile', ['latitude' => 91, 'longitude' => -181])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.latitude.0', 'Position GPS invalide.')
+            ->assertJsonPath('errors.longitude.0', 'Position GPS invalide.');
+        $this->patchJson('/api/v1/contractor/profile', ['latitude' => 'nord', 'longitude' => -4.0197])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.latitude.0', 'Position GPS invalide.');
+
+        $this->assertNull(Contractor::query()->sole()->location);
+    }
+
+    public function test_locating_a_verified_headquarters_does_not_reopen_the_verification(): void
+    {
+        $this->completeIndependent();
+        Contractor::query()->sole()->update(['verification_status' => ContractorVerificationStatus::Valide]);
+
+        $this->patchJson('/api/v1/contractor/profile', ['address' => 'Cocody, Riviera 3', 'latitude' => 5.3599, 'longitude' => -3.9686])
+            ->assertOk()
+            ->assertJsonPath('data.verification.status.value', 'valide')
+            ->assertJsonPath('data.contact.location', ['latitude' => 5.3599, 'longitude' => -3.9686]);
+    }
+
     public function test_the_contractor_space_is_closed_to_other_accounts(): void
     {
         $this->actingAsContractor(User::factory()->promoter()->create());
