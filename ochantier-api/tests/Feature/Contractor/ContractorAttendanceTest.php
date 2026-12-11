@@ -4,6 +4,7 @@ namespace Tests\Feature\Contractor;
 
 use App\Enums\ContractorVerificationStatus;
 use App\Enums\WorkDayStatus;
+use App\Models\Assignment;
 use App\Models\AttendanceCorrection;
 use App\Models\Notification;
 use App\Models\Offer;
@@ -107,6 +108,34 @@ class ContractorAttendanceTest extends ContractorMarketTestCase
         $this->postJson("/api/v1/promoter/sites/{$this->site}/attendance/absences", ['assignment_id' => $masonRow['assignment_id'], 'date' => $date])
             ->assertUnprocessable()
             ->assertJsonPath('errors.site.0', 'Le pointage de ce chantier est tenu par l’entrepreneur : vous pouvez le consulter.');
+    }
+
+    public function test_pointing_before_the_site_starts_is_refused_with_a_stable_code(): void
+    {
+        $this->travelTo($this->workDay->subDays(3)->setTime(8, 0));
+        $sheet = $this->getJson("/api/v1/contractor/sites/{$this->site}/attendance")
+            ->assertOk()
+            ->assertJsonPath('data.is_open', false)
+            ->json('data');
+        $opensOn = CarbonImmutable::parse($sheet['opens_on']);
+        $this->assertTrue($opensOn->isFuture());
+        $message = 'Le chantier démarre le '.$opensOn->locale('fr')->translatedFormat('j M Y').' : le pointage n’est pas encore possible.';
+        $assignment = (string) Assignment::query()->where('worker_id', $this->mason->id)->value('id');
+
+        $this->postJson("/api/v1/contractor/sites/{$this->site}/attendance/absences", ['assignment_id' => $assignment])
+            ->assertUnprocessable()
+            ->assertExactJson([
+                'message' => $message,
+                'code' => 'site_not_started',
+                'start_date' => $opensOn->toDateString(),
+                'errors' => ['assignment_id' => [$message]],
+            ]);
+        $this->point($assignment, 'arrivee')
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'site_not_started')
+            ->assertJsonPath('start_date', $opensOn->toDateString())
+            ->assertJsonPath('errors.assignment_id.0', $message);
+        $this->assertSame(0, WorkDay::query()->count());
     }
 
     public function test_a_correction_keeps_the_previous_value(): void
