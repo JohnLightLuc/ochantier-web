@@ -2,6 +2,7 @@
 
 namespace App\Support\Promoter;
 
+use App\Enums\ContractorResponseMode;
 use App\Enums\OrganizationMemberStatus;
 use App\Enums\PaymentInstallmentStatus;
 use App\Enums\PaymentScheduleStatus;
@@ -9,6 +10,7 @@ use App\Enums\Priority;
 use App\Enums\ProposalStatus;
 use App\Models\Claim;
 use App\Models\Contractor;
+use App\Models\ContractorBid;
 use App\Models\Dispute;
 use App\Models\Notification;
 use App\Models\OrganizationMember;
@@ -81,6 +83,7 @@ class PromoterNotifier
         'offer.resumed' => ['tab' => 'chantiers', 'alert' => null, 'ability' => 'sites.view', 'priority' => Priority::Normale, 'sms' => false],
         'offer.cancelled' => ['tab' => 'chantiers', 'alert' => null, 'ability' => 'sites.view', 'priority' => Priority::Haute, 'sms' => false],
         'offer.reminder' => ['tab' => 'offres', 'alert' => 'offres', 'ability' => 'proposals.decide', 'priority' => Priority::Normale, 'sms' => false],
+        'offer.response_received' => ['tab' => 'offres', 'alert' => 'offres', 'ability' => 'sites.view', 'priority' => Priority::Haute, 'sms' => false],
         'site.incident' => ['tab' => 'chantiers', 'alert' => null, 'ability' => 'sites.view', 'priority' => Priority::Haute, 'sms' => false],
         'site.incident_resolved' => ['tab' => 'chantiers', 'alert' => null, 'ability' => 'sites.view', 'priority' => Priority::Normale, 'sms' => false],
         'report.available' => ['tab' => 'chantiers', 'alert' => null, 'ability' => 'reports.view', 'priority' => Priority::Normale, 'sms' => false],
@@ -124,6 +127,26 @@ class PromoterNotifier
         $this->notify($site->promoterProfile, 'replacement.proposed', 'Remplaçants proposés · '.$site->label,
             $count.' remplaçant'.($count > 1 ? 's' : '').' pour '.trim($worker->first_name.' '.$worker->last_name).'. Choisissez votre remplaçant.',
             $site, ['type' => 'replacement', 'id' => $replacement->id], $replacement, 'replacement.proposed:'.$replacement->id.':'.$replacement->updated_at?->timestamp);
+    }
+
+    /**
+     * Réponse d’un entrepreneur envoyée sur l’offre contractuelle du chantier : une notification par réponse. Le
+     * montant est celui que le promoteur paierait (commission incluse), comme dans « Offres d’entrepreneurs ».
+     */
+    public function contractorOfferReceived(ContractorBid $bid): void
+    {
+        $site = $bid->offer->site;
+        $name = $bid->contractor->name;
+        $amount = $this->payments->money(app(ContractorOffers::class)->prices($bid)['total']);
+
+        $this->notify($site->promoterProfile, 'offer.response_received', 'Nouvelle offre d’entrepreneur · '.$site->label,
+            match (true) {
+                $bid->response_mode === ContractorResponseMode::Conforme => $name.' accepte vos conditions : '.$amount.'.',
+                $bid->start_date && $bid->end_date => $name.' propose '.$amount.', du '.$this->date($bid->start_date).' au '.$this->date($bid->end_date).'.',
+                default => $name.' propose '.$amount.'.',
+            }
+            .' Comparez les offres et choisissez la vôtre.',
+            $site, ['type' => 'site', 'id' => $site->id], $bid, 'offer.response_received:'.$bid->id);
     }
 
     public function paymentSucceeded(PaymentTransaction $transaction, PromoterProfile $profile, ?Site $site): void
