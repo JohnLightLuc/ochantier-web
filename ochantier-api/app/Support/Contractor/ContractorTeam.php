@@ -56,22 +56,38 @@ class ContractorTeam
     public function __construct(private WorkerCatalog $catalog, private ContractorSites $sites, private ContractorNotifier $notifier, private MediaStore $media, private ContractorSubscriptions $subscriptions) {}
 
     /**
-     * Catalogue « Choisir des ouvriers » : ouvriers validés, disponibles d’abord, avec leur tarif net déclaré.
-     * Filtres : trade_id, city_id (commune de résidence), search, max_rate (tarif net maximum), available.
+     * Catalogue « Choisir des ouvriers » : ouvriers validés, disponibles d’abord, avec leur tarif net déclaré (100 au
+     * plus, sans pagination). Filtres : trade_id, city_id (commune de résidence), search, max_rate (tarif net
+     * maximum), available.
      *
      * @param  array<string, mixed>  $filters
      * @return Collection<int, array<string, mixed>>
      */
     public function catalog(array $filters, ?Site $site = null): Collection
     {
-        $team = $site ? $this->liveAssignments($site)->pluck('worker_id')->all() : [];
+        $team = $this->teamWorkerIds($site);
 
-        return $this->catalog->query(collect($filters)->only(['trade_id', 'search', 'available'])->all())
-            ->when($filters['max_rate'] ?? null, fn (Builder $query, int $max) => $query->where('estimated_daily_rate', '<=', $max))
-            ->when($filters['city_id'] ?? null, fn (Builder $query, string $city) => $query->whereHas('residenceCommune', fn (Builder $query) => $query->where('city_id', $city)))
+        return $this->catalogQuery($filters)
             ->limit(100)
             ->get()
             ->map(fn (Worker $worker) => $this->worker($worker, in_array($worker->id, $team, true)));
+    }
+
+    /**
+     * Page du catalogue (mêmes filtres et même tri que catalog()), et le nombre total d’ouvriers filtrés.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array{workers: Collection<int, array<string, mixed>>, total: int}
+     */
+    public function catalogPage(array $filters, ?Site $site, int $perPage, int $page): array
+    {
+        $team = $this->teamWorkerIds($site);
+        $query = $this->catalogQuery($filters);
+
+        return [
+            'workers' => (clone $query)->forPage($page, $perPage)->get()->map(fn (Worker $worker) => $this->worker($worker, in_array($worker->id, $team, true))),
+            'total' => (clone $query)->reorder()->count(),
+        ];
     }
 
     /**
@@ -398,6 +414,31 @@ class ContractorTeam
     }
 
     /**
+     * Ouvriers validés filtrés, dans l’ordre du catalogue départagé par identifiant : l’ordre est stable d’une page à
+     * l’autre.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return Builder<Worker>
+     */
+    private function catalogQuery(array $filters): Builder
+    {
+        return $this->catalog->query(collect($filters)->only(['trade_id', 'search', 'available'])->all())
+            ->when($filters['max_rate'] ?? null, fn (Builder $query, int $max) => $query->where('estimated_daily_rate', '<=', $max))
+            ->when($filters['city_id'] ?? null, fn (Builder $query, string $city) => $query->whereHas('residenceCommune', fn (Builder $query) => $query->where('city_id', $city)))
+            ->orderBy('id');
+    }
+
+    /**
+     * Ouvriers déjà dans l’équipe (affectation en cours ou à venir) du chantier, s’il est donné.
+     *
+     * @return list<string>
+     */
+    private function teamWorkerIds(?Site $site): array
+    {
+        return $site ? $this->liveAssignments($site)->pluck('worker_id')->all() : [];
+    }
+
+    /**
      * @return Collection<int, Assignment>
      */
     private function liveAssignments(Site $site): Collection
@@ -553,6 +594,11 @@ class ContractorTeam
             'in_team' => $inTeam,
             'selectable' => $available && ! $inTeam,
             'tag' => $inTeam ? 'Dans l’équipe' : ($available ? 'Disponible' : 'Indisponible'),
+            'unavailable_reason' => match (true) {
+                $inTeam => ['value' => 'in_team', 'label' => 'Déjà dans l’équipe'],
+                $available => null,
+                default => ['value' => $worker->availability_status?->value ?? AvailabilityStatus::Indisponible->value, 'label' => ($worker->availability_status ?? AvailabilityStatus::Indisponible)->label()],
+            },
         ];
     }
 }

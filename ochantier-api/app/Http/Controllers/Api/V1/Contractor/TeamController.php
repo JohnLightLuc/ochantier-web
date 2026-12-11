@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Contractor;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\V1\Contractor\AssignWorkersRequest;
 use App\Http\Requests\V1\Contractor\ReplaceWorkerRequest;
+use App\Http\Requests\V1\Contractor\WorkerCatalogRequest;
 use App\Models\Worker;
 use App\Support\ApiResponse;
 use App\Support\Contractor\ContractorSites;
@@ -23,23 +24,32 @@ class TeamController extends Controller
 
     /**
      * « Choisir des ouvriers » : filtres trade_id, city_id, search, max_rate, available ; site_id signale les
-     * ouvriers déjà dans l’équipe de ce chantier.
+     * ouvriers déjà dans l’équipe de ce chantier. Avec page, per_page ou limit, la liste est paginée et meta porte
+     * current_page, last_page, per_page et total ; sinon la réponse reste celle d’avant (meta.count seul).
      */
-    public function catalog(Request $request): JsonResponse
+    public function catalog(WorkerCatalogRequest $request): JsonResponse
     {
-        $filters = $request->validate([
-            'site_id' => ['nullable', 'uuid'],
-            'trade_id' => ['nullable', 'uuid'],
-            'city_id' => ['nullable', 'uuid'],
-            'search' => ['nullable', 'string', 'max:100'],
-            'max_rate' => ['nullable', 'integer', 'min:1'],
-            'available' => ['nullable', 'boolean'],
-        ]);
+        $filters = $request->filters();
         $contractor = ProfileController::contractor($request);
         $site = isset($filters['site_id']) ? $this->sites->find($contractor, $filters['site_id']) : null;
-        $workers = $this->team->catalog([...$filters, 'available' => (bool) ($filters['available'] ?? false)], $site);
+        $perPage = $request->perPage();
 
-        return ApiResponse::success($workers->all(), meta: ['count' => $workers->count()]);
+        if ($perPage === null) {
+            $workers = $this->team->catalog($filters, $site);
+
+            return ApiResponse::success($workers->all(), meta: ['count' => $workers->count()]);
+        }
+
+        $page = $request->page();
+        $result = $this->team->catalogPage($filters, $site, $perPage, $page);
+
+        return ApiResponse::success($result['workers']->all(), meta: [
+            'count' => $result['workers']->count(),
+            'current_page' => $page,
+            'last_page' => max(1, (int) ceil($result['total'] / $perPage)),
+            'per_page' => $perPage,
+            'total' => $result['total'],
+        ]);
     }
 
     public function worker(Request $request, string $catalogWorker): JsonResponse
