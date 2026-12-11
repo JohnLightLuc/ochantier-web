@@ -211,6 +211,7 @@ Route::prefix('v1')->name('v1.')->group(function () {
                     Route::post('sites/{site}/steps', [SiteStepController::class, 'store'])->name('sites.steps.store');
                     Route::post('sites/{site}/steps/{step}/start', [SiteStepController::class, 'start'])->name('sites.steps.start');
                     Route::post('sites/{site}/steps/{step}/complete', [SiteStepController::class, 'complete'])->name('sites.steps.complete');
+                    Route::post('sites/{site}/steps/{step}/revert', [SiteStepController::class, 'revert'])->name('sites.steps.revert');
                     Route::delete('sites/{site}/steps/{step}', [SiteStepController::class, 'destroy'])->name('sites.steps.destroy');
                 });
                 Route::middleware('promoter.can:replacements.manage')->group(function () {
@@ -340,6 +341,7 @@ Route::prefix('v1')->name('v1.')->group(function () {
                     Route::post('steps', [ContractorSiteController::class, 'storeStep'])->name('steps.store');
                     Route::post('steps/{step}/start', [ContractorSiteController::class, 'startStep'])->name('steps.start');
                     Route::post('steps/{step}/complete', [ContractorSiteController::class, 'completeStep'])->name('steps.complete');
+                    Route::post('steps/{step}/revert', [ContractorSiteController::class, 'revertStep'])->name('steps.revert');
                     Route::delete('steps/{step}', [ContractorSiteController::class, 'destroyStep'])->name('steps.destroy');
                     Route::get('team', [ContractorTeamController::class, 'index'])->name('team.index');
                     Route::post('assignments', [ContractorTeamController::class, 'store'])->name('assignments.store');

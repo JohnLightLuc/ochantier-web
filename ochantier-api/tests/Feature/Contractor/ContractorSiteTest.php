@@ -120,6 +120,16 @@ class ContractorSiteTest extends ContractorMarketTestCase
         $this->postJson("/api/v1/contractor/sites/{$site}/steps/{$first}/complete")
             ->assertOk()
             ->assertJsonPath('data.steps.count_label', '1/2 étapes validées');
+        $this->postJson("/api/v1/contractor/sites/{$site}/steps/{$first}/revert", ['from_status' => 'validee'])
+            ->assertOk()
+            ->assertJsonPath('message', 'Validation annulée')
+            ->assertJsonPath('data.steps.steps.0.status.value', 'en_cours')
+            ->assertJsonPath('data.steps.steps.0.actions', ['valider', 'annuler'])
+            ->assertJsonPath('data.steps.count_label', '0/2 étapes validées');
+        $this->postJson("/api/v1/contractor/sites/{$site}/steps/{$first}/revert", ['from_status' => 'validee'])
+            ->assertConflict()
+            ->assertJsonPath('code', 'step_state_changed');
+        $this->postJson("/api/v1/contractor/sites/{$site}/steps/{$first}/complete")->assertOk()->assertJsonPath('data.steps.steps.0.actions', ['annuler']);
         $this->deleteJson("/api/v1/contractor/sites/{$site}/steps/{$second}")->assertOk()->assertJsonPath('data.steps.total', 1);
 
         $journal = $this->getJson("/api/v1/contractor/sites/{$site}/timeline")->assertOk()->json('data.journal');

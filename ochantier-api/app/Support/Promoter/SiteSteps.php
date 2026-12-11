@@ -8,6 +8,7 @@ use App\Models\Site;
 use App\Models\SiteStep;
 use App\Models\User;
 use Carbon\CarbonInterface;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -23,6 +24,26 @@ class SiteSteps
     public const EDITABLE = [SiteStatus::Confirme, SiteStatus::EnCours, SiteStatus::Suspendu];
 
     /**
+     * Délai pendant lequel la dernière transition d’une étape peut être annulée.
+     */
+    public const UNDO_HOURS = 24;
+
+    /**
+     * Corps de « Annuler » : statut de l’étape affiché par l’application (Promoteur et Pro).
+     *
+     * @var array<string, list<string>>
+     */
+    public const REVERT_RULES = ['from_status' => ['required', 'string', 'in:validee,en_cours']];
+
+    /**
+     * @var array<string, string>
+     */
+    public const REVERT_MESSAGES = [
+        'from_status.required' => 'Indiquez l’état affiché de l’étape.',
+        'from_status.in' => 'Indiquez l’état affiché de l’étape.',
+    ];
+
+    /**
      * @return array<string, mixed>
      */
     public function summary(Site $site): array
@@ -30,6 +51,7 @@ class SiteSteps
         $steps = $site->steps()->orderBy('sequence')->get();
         $editable = in_array($site->status, self::EDITABLE, true);
         $done = $steps->where('status', SiteStepStatus::Validee)->count();
+        $running = $steps->contains('status', SiteStepStatus::EnCours);
 
         return [
             'editable' => $editable,
@@ -42,7 +64,7 @@ class SiteSteps
             'total' => $steps->count(),
             'progress_percent' => $steps->isEmpty() ? 0 : (int) round($done / $steps->count() * 100),
             'count_label' => $steps->isEmpty() ? 'Aucune étape' : $done.'/'.$steps->count().' étapes validées',
-            'steps' => $steps->map(fn (SiteStep $step) => $this->step($step, $editable))->values()->all(),
+            'steps' => $steps->map(fn (SiteStep $step) => $this->step($step, $editable, $running))->values()->all(),
         ];
     }
 
@@ -108,6 +130,55 @@ class SiteSteps
         $step->delete();
     }
 
+    /**
+     * « Annuler » : défait la dernière transition de l’étape dans les 24 h (validée → en cours, en cours → à faire).
+     * L’étape et le chantier sont verrouillés le temps de revérifier l’état affiché par l’application ($from), le
+     * délai et la règle « une seule étape en cours » : un changement fait entre-temps est refusé (409), rien n’est écrit.
+     */
+    public function revert(SiteStep $step, SiteStepStatus $from): SiteStep
+    {
+        return DB::transaction(function () use ($step, $from): SiteStep {
+            $this->ensureEditable(Site::query()->whereKey($step->site_id)->lockForUpdate()->firstOrFail());
+            $current = SiteStep::query()->whereKey($step->getKey())->lockForUpdate()->firstOrFail();
+
+            if ($current->status !== $from) {
+                throw $this->conflict('step_state_changed', 'Cette étape a changé entre-temps. Rechargez la chronologie.');
+            }
+
+            $until = $this->undoableUntil($current);
+
+            if ($until === null) {
+                throw ValidationException::withMessages(['step' => 'Cette étape n’a rien à annuler.']);
+            }
+
+            if (! $until->isFuture()) {
+                throw $this->conflict('undo_window_elapsed', 'Le délai d’annulation de '.self::UNDO_HOURS.' h est dépassé.');
+            }
+
+            if ($from === SiteStepStatus::Validee && ($running = SiteStep::query()->where('site_id', $current->site_id)->where('status', SiteStepStatus::EnCours)->first())) {
+                throw $this->conflict('another_step_running', 'Validez d’abord « '.$running->title.' » ou annulez son démarrage.');
+            }
+
+            $current->update($from === SiteStepStatus::Validee
+                ? ['status' => SiteStepStatus::EnCours, 'completed_at' => null, 'completed_by_user_id' => null]
+                : ['status' => SiteStepStatus::AFaire, 'started_at' => null]);
+
+            return $current;
+        });
+    }
+
+    /**
+     * Fin du délai d’annulation de la dernière transition (validation ou démarrage), ou null pour une étape à faire.
+     */
+    public function undoableUntil(SiteStep $step): ?CarbonInterface
+    {
+        return match ($step->status) {
+            SiteStepStatus::Validee => $step->completed_at?->copy()->addHours(self::UNDO_HOURS),
+            SiteStepStatus::EnCours => $step->started_at?->copy()->addHours(self::UNDO_HOURS),
+            SiteStepStatus::AFaire => null,
+        };
+    }
+
     public function ensureEditable(Site $site): void
     {
         if (! in_array($site->status, self::EDITABLE, true)) {
@@ -120,8 +191,11 @@ class SiteSteps
     /**
      * @return array<string, mixed>
      */
-    private function step(SiteStep $step, bool $editable): array
+    private function step(SiteStep $step, bool $editable, bool $running): array
     {
+        $until = $editable ? $this->undoableUntil($step) : null;
+        $undoable = $until !== null && $until->isFuture();
+
         return [
             'id' => $step->id,
             'sequence' => $step->sequence,
@@ -129,6 +203,7 @@ class SiteSteps
             'status' => ['value' => $step->status->value, 'label' => $step->status->label()],
             'started_at' => $step->started_at?->toIso8601String(),
             'completed_at' => $step->completed_at?->toIso8601String(),
+            'undoable_until' => $undoable ? $until->toIso8601String() : null,
             'subtitle' => match ($step->status) {
                 SiteStepStatus::Validee => 'Validée le '.$this->date($step->completed_at).($step->started_at ? ' · démarrée le '.$this->date($step->started_at) : ''),
                 SiteStepStatus::EnCours => 'En cours depuis le '.$this->date($step->started_at),
@@ -136,10 +211,15 @@ class SiteSteps
             },
             'actions' => ! $editable ? [] : match ($step->status) {
                 SiteStepStatus::AFaire => ['demarrer', 'retirer'],
-                SiteStepStatus::EnCours => ['valider'],
-                SiteStepStatus::Validee => [],
+                SiteStepStatus::EnCours => $undoable ? ['valider', 'annuler'] : ['valider'],
+                SiteStepStatus::Validee => $undoable && ! $running ? ['annuler'] : [],
             },
         ];
+    }
+
+    private function conflict(string $code, string $message): HttpResponseException
+    {
+        return new HttpResponseException(response()->json(['message' => $message, 'code' => $code], 409));
     }
 
     private function date(CarbonInterface $date): string
