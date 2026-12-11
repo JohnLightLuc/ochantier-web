@@ -4,6 +4,7 @@ namespace App\Support\Contractor;
 
 use App\Enums\QuoteBidStatus;
 use App\Enums\QuoteRequestStatus;
+use App\Enums\QuoteUnit;
 use App\Enums\QuoteVersionStatus;
 use App\Enums\QuoteVisitConfirmation;
 use App\Enums\QuoteVisitStatus;
@@ -208,7 +209,7 @@ class ContractorQuoteProposals
                 'create_quote' => $revisable && $bid->visit_status === QuoteVisitStatus::Realisee && $last?->status !== QuoteVersionStatus::Brouillon,
                 'edit_draft_id' => $revisable && $last?->status === QuoteVersionStatus::Brouillon ? $last->id : null,
             ],
-            'options' => ['slots' => QuoteRequests::SLOTS, 'durations' => QuoteRequests::DURATIONS, 'units' => ['u', 'm', 'm²', 'ml', 'm³', 'h', 'jour', 'forfait'], 'validity_days' => [15, 30, 60, 90], 'vat_rate' => QuoteRequests::DEFAULT_VAT_RATE],
+            'options' => ['slots' => QuoteRequests::SLOTS, 'durations' => QuoteRequests::DURATIONS, 'units' => QuoteUnit::codes(), 'unit_options' => QuoteUnit::options(), 'validity_days' => [15, 30, 60, 90], 'vat_rate' => QuoteRequests::DEFAULT_VAT_RATE],
         ];
     }
 

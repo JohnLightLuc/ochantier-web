@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\DocumentAudience;
+use App\Enums\QuoteUnit;
 use App\Http\Controllers\Controller;
 use App\Models\City;
 use App\Models\DocumentType;
@@ -13,7 +14,7 @@ use Illuminate\Http\JsonResponse;
 
 /**
  * Référentiels des formulaires des applications : communes et quartiers, métiers, spécialités et compétences,
- * pièces acceptées et motifs. Mis en cache par l’application (une heure).
+ * pièces acceptées, motifs et unités des lignes de devis. Mis en cache par l’application (une heure).
  */
 class ReferenceController extends Controller
 {
@@ -76,6 +77,7 @@ class ReferenceController extends Controller
                 ->get(['category', 'code', 'label'])
                 ->groupBy('category')
                 ->map(fn ($reasons) => $reasons->map->only(['code', 'label'])->values()),
+            'quote_units' => QuoteUnit::options(),
         ], headers: ['Cache-Control' => 'private, max-age=3600']);
     }
 }
