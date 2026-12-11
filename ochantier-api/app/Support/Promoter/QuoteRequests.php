@@ -579,7 +579,8 @@ class QuoteRequests
 
     /**
      * Décision du promoteur sur le report proposé : accepté, la visite prend la nouvelle date ; refusé, elle garde la
-     * date convenue.
+     * date convenue. Le SMS au professionnel porte le lien de localisation du chantier : de longueur fixe (date et
+     * créneau), il reste sur le même nombre de segments.
      */
     public function decideReschedule(QuoteBid $bid, bool $accepted): QuoteBid
     {
@@ -599,7 +600,8 @@ class QuoteRequests
 
         app(ContractorNotifier::class)->proposalEvent($bid, $accepted ? 'visit.reschedule_accepted' : 'visit.reschedule_refused',
             $accepted ? 'Report validé' : 'Report refusé',
-            $accepted ? 'Nouvelle date de visite : '.$date->format('d/m/Y').', '.$bid->visit_slot.'.' : 'La visite reste prévue le '.$bid->visit_date->format('d/m/Y').', '.$bid->visit_slot.'.');
+            $accepted ? 'Nouvelle date de visite : '.$date->format('d/m/Y').', '.$bid->visit_slot.'.' : 'La visite reste prévue le '.$bid->visit_date->format('d/m/Y').', '.$bid->visit_slot.'.',
+            ContractorNotifier::mapLink($bid->quoteRequestTrade->quoteRequest->site->location));
 
         return $bid->refresh();
     }

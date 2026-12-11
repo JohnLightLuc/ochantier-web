@@ -241,6 +241,42 @@ class ContractorQuoteProposalTest extends ContractorMarketTestCase
         $this->asPromoter()->getJson("/api/v1/promoter/sites/{$site['id']}/quote-request")->assertJsonPath('data.trades.0.quote.version', 2);
     }
 
+    public function test_the_reschedule_sms_links_to_the_site_location_without_an_extra_segment(): void
+    {
+        $site = $this->quoteRequest('Villa Riviera', 'Cocody', ['electricien']);
+        Site::query()->findOrFail($site['id'])->update(['location' => ['latitude' => 5.3226517, 'longitude' => -4.0197512]]);
+        $proposal = $this->asContractor()->propose($this->line($site, 'electricien')->id)->json('data.id');
+        $this->artisan('ochantier:simulate-quote-promoter', ['proposal' => $proposal, 'action' => 'commander'])->assertSuccessful();
+
+        $this->getJson("/api/v1/contractor/quote-proposals/{$proposal}")
+            ->assertJsonPath('data.mission.address', '12 Rue des Jardins')
+            ->assertJsonPath('data.mission.location', ['latitude' => 5.3226517, 'longitude' => -4.0197512]);
+
+        $newDate = now()->addDays(9);
+        $this->postJson("/api/v1/contractor/quote-proposals/{$proposal}/visit/reschedule", ['reason' => 'Empêchement', 'date' => $newDate->toDateString(), 'slot' => '14:00 – 16:00'])->assertOk();
+        $this->sms->sent = [];
+        $this->artisan('ochantier:simulate-quote-promoter', ['proposal' => $proposal, 'action' => 'accepter-report'])->assertSuccessful();
+
+        $sms = collect($this->sms->sent)->where('phone', '+2250712345678')->pluck('message')->sole();
+        $withoutLink = 'O’CHANTIER : Report validé. Nouvelle date de visite : '.$newDate->format('d/m/Y').', 14:00 – 16:00.';
+        $this->assertSame($withoutLink.' https://maps.google.com/?q=5.3226517,-4.0197512', $sms);
+        $this->assertSame($this->ucs2Segments($withoutLink), $this->ucs2Segments($sms));
+
+        $notification = Notification::query()->where('recipient_id', $this->user->id)->where('event_code', 'visit.reschedule_accepted')->sole();
+        $this->assertStringNotContainsString('maps.google.com', $notification->body);
+    }
+
+    /**
+     * Segments d’un SMS O’CHANTIER : l’apostrophe typographique du préfixe impose l’UCS-2 (70 caractères seuls,
+     * 67 par segment au-delà).
+     */
+    private function ucs2Segments(string $message): int
+    {
+        $length = mb_strlen($message);
+
+        return $length <= 70 ? 1 : (int) ceil($length / 67);
+    }
+
     public function test_a_refused_reschedule_keeps_the_agreed_date(): void
     {
         $site = $this->quoteRequest('Villa Riviera', 'Cocody', ['electricien']);
@@ -249,11 +285,17 @@ class ContractorQuoteProposalTest extends ContractorMarketTestCase
         $this->artisan('ochantier:simulate-quote-promoter', ['proposal' => $proposal, 'action' => 'commander'])->assertSuccessful();
 
         $this->asContractor()->postJson("/api/v1/contractor/quote-proposals/{$proposal}/visit/reschedule", ['reason' => 'Empêchement', 'date' => now()->addDays(9)->toDateString(), 'slot' => '08:00 – 10:00'])->assertOk();
+        $this->sms->sent = [];
         $this->artisan('ochantier:simulate-quote-promoter', ['proposal' => $proposal, 'action' => 'refuser-report'])->assertSuccessful();
 
         $this->getJson("/api/v1/contractor/quote-proposals/{$proposal}")
             ->assertJsonPath('data.mission.date', $agreed)
-            ->assertJsonPath('data.mission.status.value', 'planifiee');
+            ->assertJsonPath('data.mission.status.value', 'planifiee')
+            ->assertJsonPath('data.mission.location', null);
+        $this->assertSame(
+            ['O’CHANTIER : Report refusé. La visite reste prévue le '.CarbonImmutable::parse($agreed)->format('d/m/Y').', 10:00 – 12:00.'],
+            collect($this->sms->sent)->where('phone', '+2250712345678')->pluck('message')->all(),
+        );
         $this->assertTrue(Notification::query()->where('recipient_id', $this->user->id)->where('event_code', 'visit.reschedule_refused')->exists());
 
         $this->artisan('ochantier:simulate-quote-promoter', ['proposal' => $proposal, 'action' => 'accuser-reception'])
