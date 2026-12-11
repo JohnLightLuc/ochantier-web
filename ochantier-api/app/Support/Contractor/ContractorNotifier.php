@@ -144,7 +144,7 @@ class ContractorNotifier
      * Notifie le titulaire du compte et, selon la catégorie, les collaborateurs concernés (chef de chantier pour les
      * chantiers et l’équipe, comptable pour les paiements et l’abonnement).
      */
-    public function notify(Contractor $contractor, string $event, string $title, string $body, array $target = [], mixed $related = null, ?string $dedup = null): void
+    public function notify(Contractor $contractor, string $event, string $title, string $body, array $target = [], mixed $related = null, ?string $dedup = null, ?string $smsSuffix = null): void
     {
         $roles = self::MEMBER_CATEGORIES[self::CATEGORIES[$event] ?? ''] ?? [];
         $recipients = collect([$contractor->user])
@@ -153,7 +153,7 @@ class ContractorNotifier
 
         foreach ($recipients as $user) {
             $this->inbox->send($user, $event, self::EVENTS[$event], $title, $body,
-                ['target' => $target ?: ['type' => 'profile', 'id' => $contractor->id], 'cta' => self::EVENTS[$event]['cta'], 'category' => self::CATEGORIES[$event] ?? null], $related ?? $contractor, $dedup);
+                ['target' => $target ?: ['type' => 'profile', 'id' => $contractor->id], 'cta' => self::EVENTS[$event]['cta'], 'category' => self::CATEGORIES[$event] ?? null], $related ?? $contractor, $dedup, $smsSuffix);
         }
     }
 
@@ -225,11 +225,21 @@ class ContractorNotifier
     /**
      * Événement d’une proposition de devis, pour son entrepreneur (les anciennes offres d’ouvriers sont ignorées).
      */
-    public function proposalEvent(QuoteBid $bid, string $event, string $title, string $body): void
+    public function proposalEvent(QuoteBid $bid, string $event, string $title, string $body, ?string $smsSuffix = null): void
     {
         if ($bid->contractor) {
-            $this->notify($bid->contractor, $event, $title, $body, ['type' => 'quote_proposal', 'id' => $bid->id], $bid);
+            $this->notify($bid->contractor, $event, $title, $body, ['type' => 'quote_proposal', 'id' => $bid->id], $bid, smsSuffix: $smsSuffix);
         }
+    }
+
+    /**
+     * Lien Google Maps vers un point (forme courte, pour tenir dans le SMS), ou null sans point.
+     *
+     * @param  array{latitude: float, longitude: float}|null  $location
+     */
+    public static function mapLink(?array $location): ?string
+    {
+        return $location ? 'https://maps.google.com/?q='.$location['latitude'].','.$location['longitude'] : null;
     }
 
     /**

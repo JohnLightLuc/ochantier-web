@@ -41,8 +41,9 @@ class NotificationInbox
      *
      * @param  array{tab: string, alert: string|null, priority: Priority, sms: bool}  $definition
      * @param  array<string, mixed>  $data  Données affichées et écran à ouvrir (target).
+     * @param  string|null  $smsSuffix  Ajouté au seul SMS (lien de localisation…), ni au centre ni au push.
      */
-    public function send(User $user, string $event, array $definition, string $title, string $body, array $data = [], ?Model $related = null, ?string $dedup = null): bool
+    public function send(User $user, string $event, array $definition, string $title, string $body, array $data = [], ?Model $related = null, ?string $dedup = null, ?string $smsSuffix = null): bool
     {
         $key = $dedup ? $dedup.':'.$user->getKey() : null;
 
@@ -76,7 +77,7 @@ class NotificationInbox
         }
 
         if ($definition['sms'] && ($phone = PhoneNumber::of($user)) && $this->preferences->allows($user, 'sms', $definition['alert'])) {
-            $this->sms->send($phone->e164(), 'O’CHANTIER : '.$title.'. '.$body);
+            $this->sms->send($phone->e164(), 'O’CHANTIER : '.$title.'. '.$body.($smsSuffix !== null ? ' '.$smsSuffix : ''));
         }
 
         return true;
