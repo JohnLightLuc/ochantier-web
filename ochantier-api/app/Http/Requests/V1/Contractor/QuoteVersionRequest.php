@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\V1\Contractor;
 
+use App\Enums\QuoteUnit;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -11,8 +12,6 @@ use Illuminate\Validation\Rule;
  */
 class QuoteVersionRequest extends FormRequest
 {
-    public const UNITS = ['u', 'm', 'm²', 'ml', 'm³', 'h', 'jour', 'forfait'];
-
     /**
      * @return array<string, mixed>
      */
@@ -21,7 +20,7 @@ class QuoteVersionRequest extends FormRequest
         return [
             'items' => ['sometimes', 'array', 'max:100'],
             'items.*.designation' => ['present', 'nullable', 'string', 'max:255'],
-            'items.*.unit' => ['nullable', Rule::in(self::UNITS)],
+            'items.*.unit' => ['nullable', Rule::in(QuoteUnit::codes())],
             'items.*.quantity' => ['present', 'nullable', 'numeric', 'min:0', 'max:1000000'],
             'items.*.unit_price' => ['present', 'nullable', 'integer', 'min:0', 'max:1000000000'],
             'vat_applied' => ['sometimes', 'boolean'],

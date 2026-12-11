@@ -50,6 +50,10 @@ class ContractorQuoteProposalTest extends ContractorMarketTestCase
             ->assertJsonPath('data.actions.withdraw', true)
             ->assertJsonPath('data.withdraw_warning', 'Retirer cette proposition est définitif : vous ne pourrez plus répondre à cette demande de devis.')
             ->assertJsonPath('data.options.vat_rate', 18)
+            ->assertJsonPath('data.options.units', ['u', 'm', 'm²', 'ml', 'm³', 'h', 'jour', 'forfait', 'kg', 'L'])
+            ->assertJsonCount(10, 'data.options.unit_options')
+            ->assertJsonPath('data.options.unit_options.2', ['code' => 'm²', 'label' => 'Mètre carré', 'symbol' => 'm²'])
+            ->assertJsonPath('data.options.unit_options.9', ['code' => 'L', 'label' => 'Litre', 'symbol' => 'L'])
             ->json('data');
 
         $this->propose($line->id)
@@ -154,6 +158,21 @@ class ContractorQuoteProposalTest extends ContractorMarketTestCase
             ->assertJsonPath('data.versions.0.version', 1)
             ->assertJsonPath('data.versions.0.status.value', 'brouillon')
             ->json('data.version_id');
+
+        $this->patchJson("/api/v1/contractor/quote-proposals/{$proposal}/quotes/{$version}", [
+            'items' => [['designation' => 'Gravier', 'unit' => 't', 'quantity' => 2, 'unit_price' => 30000]],
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors', ['items.0.unit' => ['Unité non proposée.']]);
+        $this->patchJson("/api/v1/contractor/quote-proposals/{$proposal}/quotes/{$version}", [
+            'items' => [
+                ['designation' => 'Ciment', 'unit' => 'kg', 'quantity' => 50, 'unit_price' => 100],
+                ['designation' => 'Peinture', 'unit' => 'L', 'quantity' => 20, 'unit_price' => 2500],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.versions.0.total_ht', 55000);
+        $this->assertSame(['kg', 'L'], array_column(QuoteVersion::query()->findOrFail($version)->items, 'unit'));
 
         $this->patchJson("/api/v1/contractor/quote-proposals/{$proposal}/quotes/{$version}", [
             'items' => [

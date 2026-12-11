@@ -292,6 +292,10 @@ class ProspectTest extends CommercialTestCase
             ->assertJsonPath('data.cities.0.name', 'Abidjan')
             ->assertJsonPath('data.trades.0.code', 'macon')
             ->assertJsonPath('data.worker_document_types.0.code', 'worker_cni')
-            ->assertJsonPath('data.worker_document_types.0.has_back_side', true);
+            ->assertJsonPath('data.worker_document_types.0.has_back_side', true)
+            ->assertJsonCount(10, 'data.quote_units')
+            ->assertJsonPath('data.quote_units.0', ['code' => 'u', 'label' => 'Unité', 'symbol' => 'u'])
+            ->assertJsonPath('data.quote_units.8', ['code' => 'kg', 'label' => 'Kilogramme', 'symbol' => 'kg'])
+            ->assertJsonPath('data.quote_units.9', ['code' => 'L', 'label' => 'Litre', 'symbol' => 'L']);
     }
 }
