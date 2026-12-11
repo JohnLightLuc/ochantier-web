@@ -130,7 +130,7 @@ class ContractorAccount
             $user->save();
 
             $contractor->fill([
-                ...Arr::only($data, ['legal_form', 'rccm', 'birth_date', 'city_id', 'address', 'experience_years', 'description', 'email']),
+                ...Arr::only($data, ['legal_form', 'rccm', 'birth_date', 'city_id', 'address', 'location', 'experience_years', 'description', 'email']),
                 ...(array_key_exists('legal_name', $data) ? ['name' => $data['legal_name']] : []),
                 ...(array_key_exists('ncc', $data) ? ['tax_identifier' => $data['ncc']] : []),
                 ...(array_key_exists('representative_name', $data) ? ['contact_name' => $data['representative_name']] : []),

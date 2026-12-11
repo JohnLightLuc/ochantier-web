@@ -44,6 +44,8 @@ class UpdateContractorProfileRequest extends FormRequest
             'email' => ['sometimes', 'nullable', 'email:rfc', 'max:255'],
             'city_id' => ['sometimes', 'required', 'uuid', Rule::exists('cities', 'id')->where('is_active', true)],
             'address' => ['sometimes', 'required', 'string', 'max:255'],
+            'latitude' => ['present_with:longitude', 'nullable', 'required_with:longitude', 'numeric', 'between:-90,90'],
+            'longitude' => ['present_with:latitude', 'nullable', 'required_with:latitude', 'numeric', 'between:-180,180'],
 
             'trade_ids' => ['sometimes', 'array', 'min:1'],
             'trade_ids.*' => ['uuid', 'distinct', Rule::exists('trades', 'id')->where('is_active', true)],
@@ -79,6 +81,14 @@ class UpdateContractorProfileRequest extends FormRequest
             'city_id.required' => 'Choisissez une ville.',
             'city_id.exists' => 'Choisissez une ville.',
             'address.required' => 'Adresse obligatoire.',
+            'latitude.present_with' => 'Position GPS incomplète.',
+            'latitude.required_with' => 'Position GPS incomplète.',
+            'latitude.numeric' => 'Position GPS invalide.',
+            'latitude.between' => 'Position GPS invalide.',
+            'longitude.present_with' => 'Position GPS incomplète.',
+            'longitude.required_with' => 'Position GPS incomplète.',
+            'longitude.numeric' => 'Position GPS invalide.',
+            'longitude.between' => 'Position GPS invalide.',
             'trade_ids.min' => 'Choisissez au moins un métier.',
             'trade_ids.*.exists' => 'Ce métier n’est pas proposé.',
             'zone_city_ids.*.exists' => 'Cette ville n’est pas proposée.',
@@ -89,16 +99,25 @@ class UpdateContractorProfileRequest extends FormRequest
     }
 
     /**
-     * Champs validés ; le téléphone envoyé est remplacé par le numéro normalisé (phone).
+     * Champs validés ; le téléphone envoyé est remplacé par le numéro normalisé (phone), les coordonnées du siège
+     * (ou de l’adresse de l’indépendant) par location : point, ou null pour l’effacer. Sans coordonnées envoyées,
+     * location est absent et le point enregistré reste inchangé.
      *
      * @return array<string, mixed>
      */
     public function profileData(): array
     {
-        $data = collect($this->validated())->except(['dial_code', 'phone_number'])->all();
+        $validated = $this->validated();
+        $data = collect($validated)->except(['dial_code', 'phone_number', 'latitude', 'longitude'])->all();
 
         if ($this->has('phone_number')) {
             $data['phone'] = $this->phoneNumber();
+        }
+
+        if (array_key_exists('latitude', $validated) && array_key_exists('longitude', $validated)) {
+            $data['location'] = $validated['latitude'] !== null && $validated['longitude'] !== null
+                ? ['latitude' => (float) $validated['latitude'], 'longitude' => (float) $validated['longitude']]
+                : null;
         }
 
         return $data;
