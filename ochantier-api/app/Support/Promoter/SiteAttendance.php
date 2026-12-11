@@ -25,6 +25,7 @@ use App\Support\Media\MediaStore;
 use App\Support\Pricing\PricingRules;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -495,7 +496,9 @@ class SiteAttendance
     }
 
     /**
-     * Affectation pointable à cette date : sur ce chantier, mission confirmée ou en cours, pointage ouvert.
+     * Affectation pointable à cette date : sur ce chantier, mission confirmée ou en cours, pointage ouvert. Avant le
+     * démarrage, le refus porte le code stable « site_not_started » et la date d’ouverture (start_date) : l’application
+     * formate elle-même la date.
      */
     private function pointable(Site $site, string $assignmentId, CarbonImmutable $date): Assignment
     {
@@ -510,7 +513,14 @@ class SiteAttendance
         }
 
         if ($date->lessThan($opensOn)) {
-            throw ValidationException::withMessages(['assignment_id' => 'Le pointage ouvrira le '.$this->dateLabel($opensOn).', au démarrage du chantier.']);
+            $message = 'Le chantier démarre le '.$this->dateLabel($opensOn).' : le pointage n’est pas encore possible.';
+
+            throw new HttpResponseException(response()->json([
+                'message' => $message,
+                'code' => 'site_not_started',
+                'start_date' => $opensOn->toDateString(),
+                'errors' => ['assignment_id' => [$message]],
+            ], 422));
         }
 
         if ($date->isFuture()) {

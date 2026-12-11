@@ -37,7 +37,10 @@ class AttendanceTest extends PromoterTestCase
             ->assertJsonCount(0, 'data.rows');
 
         $this->point($this->assignmentOf('Kouamé Koffi'))
-            ->assertJsonValidationErrors(['assignment_id' => 'Le pointage ouvrira le '.$opensOn->locale('fr')->translatedFormat('j M Y').', au démarrage du chantier.']);
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'site_not_started')
+            ->assertJsonPath('start_date', $opensOn->toDateString())
+            ->assertJsonValidationErrors(['assignment_id' => 'Le chantier démarre le '.$opensOn->locale('fr')->translatedFormat('j M Y').' : le pointage n’est pas encore possible.']);
     }
 
     public function test_the_first_arrival_starts_the_mission_and_a_replayed_submission_is_not_duplicated(): void
