@@ -14,6 +14,8 @@ use App\Models\Offer;
 use App\Models\User;
 use App\Support\Pricing\PricingRules;
 use App\Support\Promoter\ContractorOffers;
+use App\Support\Promoter\PromoterNotifier;
+use App\Support\Promoter\PromoterPayments;
 use Illuminate\Testing\TestResponse;
 
 class ContractorOfferResponseTest extends ContractorMarketTestCase
@@ -192,6 +194,42 @@ class ContractorOfferResponseTest extends ContractorMarketTestCase
     private function respond(array $data): TestResponse
     {
         return $this->postJson("/api/v1/contractor/opportunities/offers/{$this->offer->id}/response", $data);
+    }
+
+    public function test_the_promoter_is_notified_once_when_a_counter_proposal_is_sent(): void
+    {
+        $received = fn () => Notification::query()->where('recipient_id', $this->promoter->id)->where('event_code', 'offer.response_received');
+        $start = now()->addDays(10);
+        $end = now()->addDays(49);
+        $terms = ['mode' => 'contre_proposition', 'amount' => 2900000, 'start_date' => $start->toDateString(), 'end_date' => $end->toDateString(), 'team_size' => 8];
+
+        $draft = $this->respond([...$terms, 'draft' => true])->assertCreated()->json('data.id');
+        $this->assertSame(0, $received()->count());
+
+        $this->respond($terms)->assertCreated()->assertJsonPath('data.id', $draft);
+
+        $bid = ContractorBid::query()->findOrFail($draft);
+        $amount = app(PromoterPayments::class)->money(app(ContractorOffers::class)->prices($bid)['total']);
+        $notification = $received()->sole();
+        $this->assertSame('Nouvelle offre d’entrepreneur · Résidence Les Acacias', $notification->title);
+        $this->assertSame('Yao Serge Koffi propose '.$amount.', du '.$start->locale('fr')->translatedFormat('j M Y').' au '.$end->locale('fr')->translatedFormat('j M Y').'. Comparez les offres et choisissez la vôtre.', $notification->body);
+        $this->assertEquals(['type' => 'site', 'id' => $this->offer->site_id], $notification->data['target']);
+        $this->assertSame('offres', $notification->data['tab']);
+        $this->assertSame($bid->id, $notification->related_id);
+
+        $this->respond($terms)->assertUnprocessable();
+        app(PromoterNotifier::class)->contractorOfferReceived($bid);
+        $this->assertSame(1, $received()->count());
+        $this->assertFalse(Notification::query()->where('recipient_id', $this->user->id)->where('event_code', 'offer.response_received')->exists());
+    }
+
+    public function test_the_promoter_is_notified_of_a_conforming_response(): void
+    {
+        $id = $this->respond(['mode' => 'conforme', 'team_size' => 6])->assertCreated()->json('data.id');
+
+        $amount = app(PromoterPayments::class)->money(app(ContractorOffers::class)->prices(ContractorBid::query()->findOrFail($id))['total']);
+        $this->assertSame('Yao Serge Koffi accepte vos conditions : '.$amount.'. Comparez les offres et choisissez la vôtre.',
+            Notification::query()->where('recipient_id', $this->promoter->id)->where('event_code', 'offer.response_received')->sole()->body);
     }
 
     private function otherResponse(int $amount, bool $draft = false): ContractorBid

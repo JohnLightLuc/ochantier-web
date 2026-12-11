@@ -103,7 +103,8 @@ class ContractorOffers
     /**
      * Réponse d’un entrepreneur (une par offre) : offre conforme ou contre-proposition, montant net (hors commission),
      * durée, équipe, dates proposées et précisions. En brouillon, elle reste modifiable et n’est pas montrée au
-     * promoteur ; envoyée, elle ne change plus. La distance est calculée entre l’entrepreneur et le chantier.
+     * promoteur ; envoyée, elle ne change plus et le promoteur en est prévenu (offer.response_received). La distance
+     * est calculée entre l’entrepreneur et le chantier.
      */
     public function addBid(Offer $offer, Contractor $contractor, int $amount, int $durationDays, int $teamSize, ?string $message = null, ?ContractorResponseMode $mode = null, ?CarbonImmutable $start = null, ?CarbonImmutable $end = null, bool $draft = false): ContractorBid
     {
@@ -123,7 +124,7 @@ class ContractorOffers
 
         $distance = DB::scalar('SELECT ST_Distance(c.location, s.location) / 1000 FROM contractors c, sites s WHERE c.id = ? AND s.id = ?', [$contractor->getKey(), $offer->site_id]);
 
-        return $offer->contractorBids()->updateOrCreate(['contractor_id' => $contractor->getKey()], [
+        $bid = $offer->contractorBids()->updateOrCreate(['contractor_id' => $contractor->getKey()], [
             'amount' => $amount,
             'duration_days' => $durationDays,
             'team_size' => $teamSize,
@@ -135,6 +136,12 @@ class ContractorOffers
             'status' => $draft ? ContractorBidStatus::Brouillon : ContractorBidStatus::Proposee,
             'sent_at' => $draft ? null : now(),
         ]);
+
+        if (! $draft) {
+            DB::afterCommit(fn () => app(PromoterNotifier::class)->contractorOfferReceived($bid));
+        }
+
+        return $bid;
     }
 
     /**

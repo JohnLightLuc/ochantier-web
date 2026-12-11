@@ -114,6 +114,7 @@ Destinataires : le propriétaire du compte ; avec un abonnement en cours, aussi 
 | `proposal.received` | Ouvriers trouvés · `<chantier>` | `reservation` | offres | oui |
 | `replacement.proposed` | Remplaçants proposés · `<chantier>` | `replacement` | offres | — |
 | `offer.reminder` | Rappel · `<chantier>` | `site` | offres | — |
+| `offer.response_received` | Nouvelle offre d’entrepreneur · `<chantier>` | `site` | offres | — |
 | `quote.offers_received` | Offres de devis reçues | `quote_request` | offres | — |
 | `quote.offer_withdrawn` | Offre de devis retirée · `<chantier>` | `quote_request` | offres | — |
 | `quote.reschedule_requested` | Report de visite proposé | `quote_request` | offres | oui |
