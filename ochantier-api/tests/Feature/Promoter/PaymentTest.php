@@ -186,8 +186,10 @@ class PaymentTest extends PromoterTestCase
         $holder = str_repeat('a', 64);
         DB::table('payment_holds')->insert(['target_type' => 'proposal', 'target_id' => $this->proposal->id, 'holder_key' => $holder, 'expires_at' => now()->addMinutes(10)]);
 
+        // Retenue posée sans paiement encore enregistré : 409 sans transaction_id.
         $this->postJson('/api/v1/promoter/payments', $this->deposit())
-            ->assertJsonValidationErrors(['payment' => 'Un paiement est déjà en cours pour cet élément. Patientez quelques instants avant de réessayer.']);
+            ->assertConflict()
+            ->assertExactJson(['message' => 'Un paiement est déjà en cours pour cet élément. Patientez quelques instants avant de réessayer.', 'code' => 'payment_in_progress']);
 
         $this->assertSame(0, PaymentTransaction::query()->count());
         $this->assertSame(0, Mission::query()->count());
@@ -197,6 +199,21 @@ class PaymentTest extends PromoterTestCase
 
         $this->postJson('/api/v1/promoter/payments', $this->deposit())->assertCreated()->assertJsonPath('data.status.value', 'reussie');
         $this->assertSame(0, DB::table('payment_holds')->count());
+    }
+
+    public function test_a_payment_in_progress_never_reveals_the_transaction_of_another_payer(): void
+    {
+        $payment = $this->postJson('/api/v1/promoter/payments', $this->deposit(['phone_number' => '0712341111']), ['Idempotency-Key' => 'en-attente'])
+            ->assertCreated()
+            ->assertJsonPath('data.status.value', 'en_attente')
+            ->json('data');
+        PaymentTransaction::query()->whereKey($payment['id'])->update(['payer_id' => (string) Str::uuid()]);
+
+        $this->postJson('/api/v1/promoter/payments', $this->deposit(), ['Idempotency-Key' => 'autre-cle'])
+            ->assertConflict()
+            ->assertJsonPath('code', 'payment_in_progress')
+            ->assertJsonMissingPath('data');
+        $this->assertSame(1, PaymentTransaction::query()->count());
     }
 
     public function test_a_failed_payment_releases_what_it_was_paying(): void
@@ -214,7 +231,8 @@ class PaymentTest extends PromoterTestCase
         DB::table('payment_holds')->insert(['target_type' => 'payment_schedule', 'target_id' => $first[0], 'holder_key' => str_repeat('b', 64), 'expires_at' => now()->addMinutes(10)]);
 
         $this->postJson('/api/v1/promoter/payments', ['schedule_ids' => $first, 'operator_code' => 'orange_money', 'dial_code' => '225', 'phone_number' => '0712345634'])
-            ->assertJsonValidationErrors(['payment']);
+            ->assertConflict()
+            ->assertJsonPath('code', 'payment_in_progress');
 
         // Rien n’est retenu à moitié : seule la retenue posée par l’autre paiement subsiste.
         $this->assertSame(1, DB::table('payment_holds')->count());
@@ -240,7 +258,10 @@ class PaymentTest extends PromoterTestCase
             ->assertOk()
             ->assertJsonPath('data.id', $payment['id'])
             ->assertJsonPath('data.status.value', 'en_attente');
-        $this->postJson('/api/v1/promoter/payments', $this->deposit(), ['Idempotency-Key' => 'autre-cle'])->assertJsonValidationErrors(['payment']);
+        $this->postJson('/api/v1/promoter/payments', $this->deposit(), ['Idempotency-Key' => 'autre-cle'])
+            ->assertConflict()
+            ->assertJsonPath('code', 'payment_in_progress')
+            ->assertJsonPath('data.transaction_id', $payment['id']);
 
         $this->travel(2)->minutes();
         $this->artisan('ochantier:reconcile-payments')->assertSuccessful();

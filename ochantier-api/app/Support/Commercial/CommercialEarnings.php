@@ -236,6 +236,48 @@ class CommercialEarnings
     }
 
     /**
+     * Commission du commercial ; celle d’un autre commercial est introuvable (404).
+     */
+    public function find(CommercialProfile $commercial, string $id): CommercialEarning
+    {
+        return $commercial->commercialEarnings()
+            ->whereKey($id)
+            ->with(['worker' => fn ($query) => $query->withTrashed()->with('workerTrades.trade'), 'commercialPayout'])
+            ->firstOrFail();
+    }
+
+    /**
+     * « Détail de la commission » : la ligne de l’historique, ses dates de validation et de versement, et sa
+     * chronologie (soumis, valide, paye, annule), du plus ancien au plus récent.
+     *
+     * @return array<string, mixed>
+     */
+    public function detail(CommercialEarning $earning): array
+    {
+        $submittedAt = $earning->worker->verificationReviews()->min('submitted_at');
+        $paidAt = $earning->status === CommercialEarningStatus::Paye ? $earning->commercialPayout?->paid_at : null;
+        $cancelledAt = in_array($earning->status, [CommercialEarningStatus::Annule, CommercialEarningStatus::Rejete], true) ? $earning->updated_at : null;
+        $timeline = collect([
+            'soumis' => $submittedAt ? CarbonImmutable::parse($submittedAt) : null,
+            'valide' => $earning->approved_at,
+            'paye' => $paidAt,
+            'annule' => $cancelledAt,
+        ])
+            ->filter()
+            ->sortBy(fn (CarbonInterface $at) => $at->getTimestamp())
+            ->map(fn (CarbonInterface $at, string $event) => ['event' => $event, 'at' => $at->toIso8601String()])
+            ->values()
+            ->all();
+
+        return [
+            ...$this->row($earning),
+            'validated_at' => $earning->approved_at?->toIso8601String(),
+            'paid_at' => $paidAt?->toIso8601String(),
+            'timeline' => $timeline,
+        ];
+    }
+
+    /**
      * Mois proposés dans le sélecteur : du mois en cours au premier mois avec une commission (6 au plus).
      *
      * @return list<array{value: string, label: string}>
@@ -290,6 +332,7 @@ class CommercialEarnings
         $name = trim($worker->first_name.' '.$worker->last_name);
         $state = match (true) {
             $earning->status === CommercialEarningStatus::Paye => ['value' => 'versee', 'label' => 'Versée'],
+            in_array($earning->status, [CommercialEarningStatus::Annule, CommercialEarningStatus::Rejete], true) => ['value' => 'annulee', 'label' => 'Annulée'],
             in_array($earning->status, self::CONFIRMED, true) => ['value' => 'confirmee', 'label' => 'Confirmée'],
             default => ['value' => 'en_attente', 'label' => 'En attente'],
         };
@@ -304,10 +347,11 @@ class CommercialEarnings
             'subtitle' => match ($state['value']) {
                 'versee' => 'Commission versée · '.$this->date(CarbonImmutable::parse($earning->commercialPayout?->paid_at ?? $date)),
                 'confirmee' => 'Dossier validé · '.$this->date($date),
+                'annulee' => 'Commission annulée · '.$this->date(CarbonImmutable::parse($earning->updated_at ?? $date)),
                 default => 'Dossier en traitement · '.$this->date($date),
             },
             'amount' => $earning->amount,
-            'amount_label' => ($state['value'] === 'en_attente' ? '' : '+').number_format($earning->amount, 0, ',', "\u{00A0}")."\u{00A0}FCFA",
+            'amount_label' => (in_array($state['value'], ['en_attente', 'annulee'], true) ? '' : '+').number_format($earning->amount, 0, ',', "\u{00A0}")."\u{00A0}FCFA",
             'status' => $state,
             'event_at' => $date->toIso8601String(),
         ];

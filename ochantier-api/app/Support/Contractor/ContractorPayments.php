@@ -103,8 +103,10 @@ class ContractorPayments
      */
     public function ensureNotInProgress(Contractor $contractor, array $target): void
     {
-        if ($this->holds->isHeld(...$this->heldTarget($contractor, $target))) {
-            throw ValidationException::withMessages(['payment' => 'Un paiement est déjà en cours pour cet élément. Patientez quelques instants avant de réessayer.']);
+        [$type, $id] = $this->heldTarget($contractor, $target);
+
+        if ($this->holds->isHeld($type, $id)) {
+            throw $this->holds->inProgress($type, $id, $contractor);
         }
     }
 
@@ -124,7 +126,7 @@ class ContractorPayments
 
         $quote = $this->quote($lines, $amount, $operator);
         $holder = $this->holds->holder($contractor->getMorphClass(), (string) $contractor->getKey(), $idempotencyKey);
-        $this->holds->acquire([$this->heldTarget($contractor, $target)], $holder);
+        $this->holds->acquire([$this->heldTarget($contractor, $target)], $holder, $contractor);
 
         try {
             $transaction = DB::transaction(fn (): PaymentTransaction => $this->initiate($contractor, $user, $label, $quote, $operator, $phone, $idempotencyKey, $target, $purpose, $attributes));

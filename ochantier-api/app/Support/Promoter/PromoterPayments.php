@@ -244,7 +244,7 @@ class PromoterPayments
         }
 
         $holder = $this->holds->holder($profile->getMorphClass(), (string) $profile->getKey(), $idempotencyKey);
-        $this->holds->acquire($this->heldTargets($payable, $profile), $holder);
+        $this->holds->acquire($this->heldTargets($payable, $profile), $holder, $profile);
 
         try {
             if ($target !== null) {

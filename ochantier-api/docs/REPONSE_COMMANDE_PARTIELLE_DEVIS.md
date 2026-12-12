@@ -82,7 +82,7 @@ Tous les cas renvoient `422` sur `errors.quote_bid_ids` :
 | Offre **retirée** par le professionnel (notification `quote.offer_withdrawn`), ou qui n’est plus parmi les meilleures offres affichées | « Cette offre n’est plus proposée pour « &lt;métier&gt; ». » |
 | `id` inconnu, offres de plusieurs demandes, chantier auquel l’utilisateur n’a pas accès | « Offres de devis introuvables. » |
 | Demande déjà commandée ou annulée | « Ces devis sont déjà commandés. » |
-| Un paiement est déjà en cours sur cette demande | `errors.payment` : « Un paiement est déjà en cours pour cet élément. Patientez quelques instants avant de réessayer. » |
+| Un paiement est déjà en cours sur cette demande | **409** `{ message, code: "payment_in_progress", data?: { transaction_id } }` : « Un paiement est déjà en cours pour cet élément. Patientez quelques instants avant de réessayer. » (`transaction_id` : paiement ouvert de ce compte, absent s’il n’est pas encore enregistré) |
 
 Une offre **n’expire pas** : la date limite arrête seulement l’arrivée de **nouvelles** offres. Le promoteur peut
 commander après la date limite.

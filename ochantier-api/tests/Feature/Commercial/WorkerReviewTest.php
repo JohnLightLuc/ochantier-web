@@ -87,7 +87,14 @@ class WorkerReviewTest extends CommercialTestCase
         $this->assertSame(2, $worker->verificationReviews()->count());
         $this->assertNotNull(VerificationCorrection::query()->sole()->resolved_at);
         $this->assertSame(1, CommercialEarning::query()->count());
-        $this->postJson("/api/v1/commercial/prospects/{$worker->prospect_id}/submit")->assertJsonValidationErrors(['prospect']);
+
+        // Rejouer le renvoi (réseau perdu) ne le transmet pas une seconde fois et répond comme le renvoi.
+        $this->postJson("/api/v1/commercial/prospects/{$worker->prospect_id}/submit")
+            ->assertOk()
+            ->assertJsonPath('message', 'Dossier corrigé renvoyé au Back office')
+            ->assertJsonPath('data.id', $worker->id)
+            ->assertJsonPath('data.status.value', 'soumis');
+        $this->assertSame(2, $worker->verificationReviews()->count());
     }
 
     public function test_validation_confirms_the_commission_and_refusal_cancels_it(): void

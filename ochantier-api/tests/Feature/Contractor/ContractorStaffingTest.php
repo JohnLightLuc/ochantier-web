@@ -190,8 +190,10 @@ class ContractorStaffingTest extends ContractorMarketTestCase
         $this->assertSame(['type' => 'wait_push'], $transaction->metadata['next_action']);
 
         $this->pay($id, '0712345678', 'autre-cle')
-            ->assertUnprocessable()
-            ->assertJsonPath('errors.payment.0', 'Un paiement est déjà en cours pour cet élément. Patientez quelques instants avant de réessayer.');
+            ->assertConflict()
+            ->assertJsonPath('message', 'Un paiement est déjà en cours pour cet élément. Patientez quelques instants avant de réessayer.')
+            ->assertJsonPath('code', 'payment_in_progress')
+            ->assertJsonPath('data.transaction_id', $transaction->id);
 
         $payments = app(ContractorPayments::class);
         $payments->resolve($transaction, GatewayResult::succeeded('SIM-CONFIRME'), TransactionStatusSource::Rapprochement);

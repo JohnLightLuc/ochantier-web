@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Commercial;
 
+use App\Enums\ZoneRequestStatus;
 use App\Models\Notification;
 use App\Models\Prospect;
 use App\Models\User;
@@ -106,6 +107,29 @@ class CommercialProfileTest extends CommercialTestCase
 
         $this->postJson('/api/v1/commercial/zone-requests', ['commune_ids' => [$this->commune('Abobo')]])
             ->assertJsonValidationErrors(['commune_ids' => 'Une demande de changement est déjà en attente de validation.']);
+    }
+
+    public function test_the_pending_zone_request_is_cancelled_once_and_only_by_its_commercial(): void
+    {
+        $this->deleteJson('/api/v1/commercial/zone-requests/current')
+            ->assertNotFound()
+            ->assertJsonPath('message', 'Aucune demande de changement en attente.');
+        $this->postJson('/api/v1/commercial/zone-requests', ['commune_ids' => [$this->commune('Cocody'), $this->commune('Yopougon')]])->assertCreated();
+
+        // Un autre commercial n’a rien en attente : il n’annule jamais la demande d’un autre.
+        $this->actingAsCommercial(User::factory()->commercial()->create(['dial_code' => '225', 'phone_number' => '0500000002']));
+        $this->deleteJson('/api/v1/commercial/zone-requests/current')->assertNotFound();
+        $this->assertSame(ZoneRequestStatus::EnAttente, $this->commercial->commercialProfile->zoneRequests()->sole()->status);
+
+        $this->actingAsCommercial($this->commercial);
+        $this->deleteJson('/api/v1/commercial/zone-requests/current')
+            ->assertOk()
+            ->assertExactJson(['message' => 'Demande annulée.', 'data' => null]);
+        $this->assertSame(ZoneRequestStatus::Annulee, $this->commercial->commercialProfile->zoneRequests()->sole()->status);
+        $this->getJson('/api/v1/commercial/profile')->assertJsonPath('data.zone_request', null);
+
+        $this->deleteJson('/api/v1/commercial/zone-requests/current')->assertNotFound();
+        $this->postJson('/api/v1/commercial/zone-requests', ['commune_ids' => [$this->commune('Abobo')]])->assertCreated();
     }
 
     public function test_notification_preferences_use_the_commercial_alerts(): void

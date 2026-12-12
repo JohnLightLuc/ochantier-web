@@ -193,6 +193,21 @@ class CommercialTerritoryAdminTest extends CommercialTestCase
         $this->postJson($this->url("/zone-requests/{$request->id}/refuse"), ['reason' => 'Trop tard pour refuser.'])->assertJsonValidationErrors(['commercial']);
     }
 
+    public function test_a_zone_request_cancelled_by_the_commercial_can_no_longer_be_decided(): void
+    {
+        $this->zone('Cocody', true);
+        $this->actingAsCommercial($this->commercial);
+        $this->postJson('/api/v1/commercial/zone-requests', ['commune_ids' => [$this->commune('Abobo')]])->assertSuccessful();
+        $request = $this->profile->zoneRequests()->sole();
+        $this->deleteJson('/api/v1/commercial/zone-requests/current')->assertOk();
+
+        $this->asAdmin()->postJson($this->url("/zone-requests/{$request->id}/accept"))->assertJsonValidationErrors(['commercial' => 'Cette demande a déjà été traitée.']);
+        $this->postJson($this->url("/zone-requests/{$request->id}/refuse"), ['reason' => 'Hors secteur.'])->assertJsonValidationErrors(['commercial']);
+
+        $this->assertSame(ZoneRequestStatus::Annulee, $request->fresh()->status);
+        $this->assertSame([$this->commune('Cocody')], CommercialZone::query()->where('commercial_id', $this->profile->id)->pluck('commune_id')->all());
+    }
+
     public function test_a_zone_request_can_be_refused_with_a_reason(): void
     {
         $this->zone('Cocody', true);
