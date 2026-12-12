@@ -63,6 +63,27 @@ class SiteStepTest extends PromoterTestCase
             ->assertJsonPath('data.chronology.count_label', '1/2 étapes validées');
     }
 
+    public function test_the_site_card_shows_the_chronology_progress(): void
+    {
+        $this->confirmSite();
+        $url = "/api/v1/promoter/sites/{$this->site->id}/steps";
+        $this->getJson('/api/v1/promoter/sites')->assertOk()->assertJsonPath('data.0.progress_percent', 0);
+
+        $first = $this->postJson($url, ['title' => 'Fondations'])->json('data.steps.0.id');
+        $second = $this->postJson($url, ['title' => 'Gros œuvre'])->json('data.steps.1.id');
+        $this->postJson("{$url}/{$first}/start")->assertOk();
+        $this->postJson("{$url}/{$first}/complete")->assertOk()->assertJsonPath('data.progress_percent', 50);
+
+        $this->getJson('/api/v1/promoter/sites')->assertOk()->assertJsonPath('data.0.progress_percent', 50);
+        $this->getJson('/api/v1/promoter/home')->assertOk()->assertJsonPath('data.sites.0.progress_percent', 50);
+
+        $this->postJson("{$url}/{$second}/start")->assertOk();
+        $this->postJson("{$url}/{$second}/complete")->assertOk();
+
+        $this->getJson('/api/v1/promoter/sites')->assertJsonPath('data.0.progress_percent', 100);
+        $this->getJson('/api/v1/promoter/home')->assertJsonPath('data.sites.0.progress_percent', 100);
+    }
+
     public function test_a_validation_then_a_start_are_undone_within_24_hours(): void
     {
         $this->confirmSite();

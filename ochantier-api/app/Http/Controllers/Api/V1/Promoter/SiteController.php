@@ -47,6 +47,7 @@ class SiteController extends Controller
             'openQuoteRequests.trades' => fn ($query) => $query->withExists(['bids as has_proposed_bid' => fn ($bids) => $bids->where('status', QuoteBidStatus::Proposee->value)]),
             'documents.documentType',
             'documents.files',
+            'steps',
         ];
     }
 
