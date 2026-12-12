@@ -14,6 +14,7 @@ use App\Support\Promoter\ContractorOffers;
 use App\Support\Promoter\OfferDraft;
 use App\Support\Promoter\QuoteRequests;
 use App\Support\Promoter\SiteManager;
+use App\Support\Promoter\SiteSteps;
 use Illuminate\Http\Request;
 
 /**
@@ -72,6 +73,8 @@ class SiteResource extends Resource
             'status' => $this->status($this->status),
             'display_status' => $sites->displayStatus($this->resource),
             'schedule' => $sites->schedule($this->resource),
+            // Avancement de la chronologie : même calcul que GET /promoter/sites/{id}/steps.
+            'progress_percent' => app(SiteSteps::class)->progressPercent($this->resource),
             'quote_request' => ($quote = app(QuoteRequests::class)->current($this->resource)) ? [
                 'id' => $quote->id,
                 'reference' => $quote->reference,

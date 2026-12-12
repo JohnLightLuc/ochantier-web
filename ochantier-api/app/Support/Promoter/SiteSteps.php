@@ -62,10 +62,26 @@ class SiteSteps
             },
             'done' => $done,
             'total' => $steps->count(),
-            'progress_percent' => $steps->isEmpty() ? 0 : (int) round($done / $steps->count() * 100),
+            'progress_percent' => $this->percent($done, $steps->count()),
             'count_label' => $steps->isEmpty() ? 'Aucune étape' : $done.'/'.$steps->count().' étapes validées',
             'steps' => $steps->map(fn (SiteStep $step) => $this->step($step, $editable, $running))->values()->all(),
         ];
+    }
+
+    /**
+     * Avancement de la chronologie (étapes validées sur le total), tel qu’affiché sur la carte du chantier dans
+     * « Mes chantiers » et sur l’accueil. Lit les étapes déjà chargées (liste de chantiers) sans relire la base.
+     */
+    public function progressPercent(Site $site): int
+    {
+        $steps = $site->relationLoaded('steps') ? $site->steps : $site->steps()->get(['id', 'site_id', 'status']);
+
+        return $this->percent($steps->where('status', SiteStepStatus::Validee)->count(), $steps->count());
+    }
+
+    private function percent(int $done, int $total): int
+    {
+        return $total === 0 ? 0 : (int) round($done / $total * 100);
     }
 
     /**
