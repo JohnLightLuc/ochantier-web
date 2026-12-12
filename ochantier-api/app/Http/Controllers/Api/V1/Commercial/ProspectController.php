@@ -145,11 +145,12 @@ class ProspectController extends Controller
 
     /**
      * Transmet le dossier complet au Back office (« Soumettre au Back office »), ou le renvoie après correction.
+     * Rejouer la soumission d’un dossier déjà transmis renvoie la même réponse (200), sans le transmettre à nouveau.
      */
     public function submit(Request $request, Prospect $prospect): JsonResponse
     {
-        $resubmitted = $this->dossier->isCorrectable($prospect);
         $worker = $this->dossier->submit($prospect, $request->user());
+        $resubmitted = $worker->verificationReviews()->count() > 1;
 
         return ApiResponse::success([
             'id' => $worker->id,

@@ -191,10 +191,16 @@ class ProspectDossier
     }
 
     /**
-     * Transmet le dossier complet au Back office, ou le renvoie après une correction demandée.
+     * Transmet le dossier complet au Back office, ou le renvoie après une correction demandée. Idempotent : un dossier
+     * déjà transmis (et non renvoyé « à corriger ») n’est jamais transmis une seconde fois ; le rejeu renvoie le
+     * dossier transmis, même s’il arrive sans la clé de la première demande ou en même temps qu’elle.
      */
     public function submit(Prospect $prospect, User $author): Worker
     {
+        if ($worker = $this->transmitted($prospect)) {
+            return $worker;
+        }
+
         $this->ensureEditable($prospect);
         $completion = $this->completion($prospect);
 
@@ -205,6 +211,13 @@ class ProspectDossier
         }
 
         return DB::transaction(function () use ($prospect, $author): Worker {
+            // Deux soumissions simultanées : la seconde attend la première, puis renvoie le dossier qu’elle a transmis.
+            $current = Prospect::query()->whereKey($prospect->getKey())->lockForUpdate()->firstOrFail();
+
+            if ($transmitted = $this->transmitted($current)) {
+                return $transmitted;
+            }
+
             $worker = $this->draft($prospect);
             $from = $worker->verification_status;
             $worker->forceFill([
@@ -257,6 +270,14 @@ class ProspectDossier
     public function draft(Prospect $prospect): ?Worker
     {
         return $prospect->draftWorker ?? ($this->isCorrectable($prospect) ? $prospect->convertedWorker : null);
+    }
+
+    /**
+     * Ouvrier issu d’un dossier déjà transmis au Back office et qui n’attend pas de correction, sinon null.
+     */
+    public function transmitted(Prospect $prospect): ?Worker
+    {
+        return $prospect->status === ProspectStatus::Converti && ! $this->isCorrectable($prospect) ? $prospect->convertedWorker : null;
     }
 
     /**

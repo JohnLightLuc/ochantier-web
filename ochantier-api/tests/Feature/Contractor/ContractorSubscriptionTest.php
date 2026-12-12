@@ -143,11 +143,13 @@ class ContractorSubscriptionTest extends ContractorMarketTestCase
             ->assertJsonPath('data.transaction.status.value', 'en_attente')
             ->assertJsonPath('data.transaction.target.kind', 'abonnement')
             ->assertJsonPath('data.current.subscribed', false);
-        $this->pay('entrepreneur_pro', 'abonnement-autre')
-            ->assertUnprocessable()
-            ->assertJsonPath('errors.payment.0', 'Un paiement est déjà en cours pour cet élément. Patientez quelques instants avant de réessayer.');
-
         $transaction = PaymentTransaction::query()->where('purpose', PaymentTransactionPurpose::Abonnement->value)->sole();
+        $this->pay('entrepreneur_pro', 'abonnement-autre')
+            ->assertConflict()
+            ->assertJsonPath('message', 'Un paiement est déjà en cours pour cet élément. Patientez quelques instants avant de réessayer.')
+            ->assertJsonPath('code', 'payment_in_progress')
+            ->assertJsonPath('data.transaction_id', $transaction->id);
+
         app(ContractorPayments::class)->resolve($transaction, GatewayResult::succeeded('SIM-ABO'), TransactionStatusSource::Webhook);
 
         $this->assertSame(PaymentTransactionStatus::Reussie, $transaction->refresh()->status);

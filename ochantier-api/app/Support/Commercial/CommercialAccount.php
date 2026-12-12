@@ -92,6 +92,15 @@ class CommercialAccount
         return $commercial->zoneRequests()->create(['commune_ids' => $communeIds, 'status' => ZoneRequestStatus::EnAttente]);
     }
 
+    /**
+     * Annule la demande de changement de zone en attente. Faux s’il n’y en a pas (déjà traitée ou annulée) : la mise
+     * à jour conditionnelle l’emporte, ou perd, face à une décision du Back office prise au même moment.
+     */
+    public function cancelZoneRequest(CommercialProfile $commercial): bool
+    {
+        return $commercial->zoneRequests()->where('status', ZoneRequestStatus::EnAttente)->update(['status' => ZoneRequestStatus::Annulee]) > 0;
+    }
+
     public function pendingRequest(CommercialProfile $commercial): ?CommercialZoneRequest
     {
         return $commercial->zoneRequests()->where('status', ZoneRequestStatus::EnAttente)->latest()->first();

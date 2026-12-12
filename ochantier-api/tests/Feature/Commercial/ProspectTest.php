@@ -226,6 +226,41 @@ class ProspectTest extends CommercialTestCase
             ->assertJsonPath('errors.prospect.0', 'Dossier transmis : la modification se fait via le Back office.');
     }
 
+    public function test_submitting_again_a_sent_dossier_answers_the_same_without_sending_it_twice(): void
+    {
+        $id = $this->readyProspect();
+        $first = $this->postJson("/api/v1/commercial/prospects/{$id}/submit")->assertOk()->json();
+
+        // Rejeu après une perte de réseau, avec ou sans la clé de la première demande.
+        $this->postJson("/api/v1/commercial/prospects/{$id}/submit")->assertOk()->assertExactJson($first);
+        $this->postJson("/api/v1/commercial/prospects/{$id}/submit", [], ['Idempotency-Key' => 'une-autre-cle'])->assertOk()->assertExactJson($first);
+
+        $worker = Worker::query()->sole();
+        $this->assertSame(1, VerificationReview::query()->count());
+        $this->assertSame(1, $worker->statusHistories()->count());
+        $this->assertSame(WorkerVerificationStatus::Soumis, $worker->verification_status);
+    }
+
+    public function test_the_dossier_of_another_commercial_cannot_be_submitted_nor_replayed(): void
+    {
+        $id = $this->readyProspect();
+        $this->postJson("/api/v1/commercial/prospects/{$id}/submit")->assertOk();
+
+        $this->actingAsCommercial(User::factory()->commercial()->create(['dial_code' => '225', 'phone_number' => '0500000002']));
+        $this->postJson("/api/v1/commercial/prospects/{$id}/submit")->assertNotFound()->assertJsonMissingPath('data');
+        $this->assertSame(1, VerificationReview::query()->count());
+    }
+
+    public function test_an_archived_prospect_still_cannot_be_submitted(): void
+    {
+        $id = $this->readyProspect();
+        $this->postJson("/api/v1/commercial/prospects/{$id}/abandon", ['reason_code' => 'injoignable'])->assertOk();
+
+        $this->postJson("/api/v1/commercial/prospects/{$id}/submit")
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.prospect.0', 'Ce prospect est archivé.');
+    }
+
     public function test_a_change_made_on_another_device_is_detected(): void
     {
         $id = $this->createProspect();

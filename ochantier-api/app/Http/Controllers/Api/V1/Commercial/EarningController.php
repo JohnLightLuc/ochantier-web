@@ -33,4 +33,13 @@ class EarningController extends Controller
 
         return ApiResponse::success($this->earnings->month($commercial, $month, $filters['tab'] ?? 'toutes'), meta: ['months' => $this->earnings->months($commercial)]);
     }
+
+    /**
+     * « Détail de la commission » : ligne de l’historique, validated_at, paid_at et chronologie. La commission d’un
+     * autre commercial est introuvable (404).
+     */
+    public function show(Request $request, string $earning): JsonResponse
+    {
+        return ApiResponse::success($this->earnings->detail($this->earnings->find(EnsureActiveCommercial::profile($request), $earning)));
+    }
 }

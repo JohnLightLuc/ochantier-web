@@ -394,6 +394,7 @@ Route::prefix('v1')->name('v1.')->group(function () {
                 Route::get('workers', [CommercialWorkerController::class, 'index'])->name('workers.index');
                 Route::get('workers/{worker}', [CommercialWorkerController::class, 'show'])->whereUuid('worker')->name('workers.show');
                 Route::get('earnings', [CommercialEarningController::class, 'index'])->name('earnings.index');
+                Route::get('earnings/{earning}', [CommercialEarningController::class, 'show'])->whereUuid('earning')->name('earnings.show');
                 Route::get('objectives', [CommercialPerformanceController::class, 'objectives'])->name('objectives');
                 Route::get('ranking', [CommercialPerformanceController::class, 'ranking'])->name('ranking');
                 Route::get('profile', [CommercialAccountController::class, 'show'])->name('profile.show');
@@ -401,6 +402,7 @@ Route::prefix('v1')->name('v1.')->group(function () {
                 Route::post('profile/email', [CommercialEmailController::class, 'request'])->middleware('throttle:otp')->name('profile.email');
                 Route::post('profile/email/verify', [CommercialEmailController::class, 'confirm'])->middleware('throttle:10,1')->name('profile.email.verify');
                 Route::post('zone-requests', [CommercialAccountController::class, 'requestZone'])->name('zone-requests.store');
+                Route::delete('zone-requests/current', [CommercialAccountController::class, 'cancelZoneRequest'])->name('zone-requests.current.destroy');
                 Route::get('notification-preferences', [NotificationPreferenceController::class, 'show'])->name('notification-preferences.show');
                 Route::put('notification-preferences', [NotificationPreferenceController::class, 'update'])->name('notification-preferences.update');
                 Route::get('notifications', [CommercialNotificationController::class, 'index'])->name('notifications.index');

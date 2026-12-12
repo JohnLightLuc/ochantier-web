@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Models\Worker;
 use Database\Seeders\AdminAccessSeeder;
 use Database\Seeders\PlatformRulesSeeder;
+use Illuminate\Support\Str;
 
 class CommercialActivityTest extends CommercialTestCase
 {
@@ -66,6 +67,52 @@ class CommercialActivityTest extends CommercialTestCase
             ->assertJsonPath('data.earnings.pending', 25000)
             ->assertJsonPath('data.earnings.paid', 25000)
             ->assertJsonPath('data.earnings.paid_label', '25'.self::NBSP.'000'.self::NBSP.'F');
+    }
+
+    public function test_the_detail_of_a_commission_shows_its_dates_and_timeline(): void
+    {
+        $validated = $this->submit('0700000011', 'Aïcha', 'Koné');
+        $this->travel(1)->minutes();
+        $this->artisan('ochantier:simulate-worker-review', ['worker' => $validated->reference, 'decision' => 'valider'])->assertSuccessful();
+        $this->travel(1)->minutes();
+        $this->artisan('ochantier:simulate-commercial-payout')->assertSuccessful();
+        $earning = CommercialEarning::query()->where('worker_id', $validated->id)->sole();
+        $paidAt = CommercialPayout::query()->sole()->paid_at->toIso8601String();
+
+        $this->getJson("/api/v1/commercial/earnings/{$earning->id}")
+            ->assertOk()
+            ->assertJsonPath('data.id', $earning->id)
+            ->assertJsonPath('data.worker_id', $validated->id)
+            ->assertJsonPath('data.name', 'Aïcha Koné')
+            ->assertJsonPath('data.amount', 25000)
+            ->assertJsonPath('data.status', ['value' => 'versee', 'label' => 'Versée'])
+            ->assertJsonPath('data.validated_at', $earning->approved_at->toIso8601String())
+            ->assertJsonPath('data.paid_at', $paidAt)
+            ->assertJsonPath('data.timeline.*.event', ['soumis', 'valide', 'paye'])
+            ->assertJsonPath('data.timeline.2.at', $paidAt);
+
+        $refused = $this->submit('0700000012', 'Marc', 'Kouassi');
+        $this->travel(1)->minutes();
+        $this->artisan('ochantier:simulate-worker-review', ['worker' => $refused->reference, 'decision' => 'refuser', '--motif' => 'Identité non vérifiable'])->assertSuccessful();
+        $cancelled = CommercialEarning::query()->where('worker_id', $refused->id)->sole();
+
+        $this->getJson("/api/v1/commercial/earnings/{$cancelled->id}")
+            ->assertOk()
+            ->assertJsonPath('data.status', ['value' => 'annulee', 'label' => 'Annulée'])
+            ->assertJsonPath('data.validated_at', null)
+            ->assertJsonPath('data.paid_at', null)
+            ->assertJsonPath('data.timeline.*.event', ['soumis', 'annule']);
+    }
+
+    public function test_the_commission_of_another_commercial_is_not_found(): void
+    {
+        $worker = $this->submit('0700000013', 'Awa', 'Bamba');
+        $earning = CommercialEarning::query()->where('worker_id', $worker->id)->sole();
+
+        $this->actingAsCommercial(User::factory()->commercial()->create(['dial_code' => '225', 'phone_number' => '0500000002']));
+        $this->getJson("/api/v1/commercial/earnings/{$earning->id}")->assertNotFound()->assertExactJson(['message' => 'Élément introuvable.']);
+        $this->getJson('/api/v1/commercial/earnings/'.Str::uuid())->assertNotFound();
+        $this->getJson('/api/v1/commercial/earnings/pas-un-uuid')->assertNotFound();
     }
 
     public function test_the_home_gathers_the_week_the_objective_and_prospects_to_follow(): void

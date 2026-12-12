@@ -92,12 +92,17 @@ class ContractorAttendanceTest extends ContractorMarketTestCase
         // L’entrepreneur prévient lui-même son équipe : aucun résumé de journée par SMS.
         $this->assertSame([], collect($this->sms->sent)->filter(fn (array $sms) => str_contains($sms['message'], 'Journée du') || str_contains($sms['message'], 'Marqué absent'))->all());
 
-        $this->postJson("/api/v1/contractor/sites/{$this->site}/attendance/{$date}/validate")
+        $validated = $this->postJson("/api/v1/contractor/sites/{$this->site}/attendance/{$date}/validate")
             ->assertOk()
             ->assertJsonPath('data.validated', true)
             ->assertJsonPath('data.stats', ['present' => 1, 'total' => 2, 'absent' => 1, 'pending' => 0])
-            ->assertJsonPath('data.amount', 20000);
+            ->assertJsonPath('data.amount', 20000)
+            ->json();
         $this->assertTrue(Notification::query()->where('recipient_id', $this->promoter->id)->where('event_code', 'attendance.validated')->exists());
+
+        // Rejeu de la validation : même réponse, le promoteur n’est pas prévenu deux fois.
+        $this->postJson("/api/v1/contractor/sites/{$this->site}/attendance/{$date}/validate")->assertOk()->assertExactJson($validated);
+        $this->assertSame(1, Notification::query()->where('recipient_id', $this->promoter->id)->where('event_code', 'attendance.validated')->count());
 
         $this->getJson("/api/v1/contractor/sites/{$this->site}/attendance/history")
             ->assertOk()

@@ -173,9 +173,20 @@ class CommercialTerritory
         return $request;
     }
 
+    /**
+     * Décide d’une demande encore en attente : mise à jour conditionnelle, pour ne jamais accepter ni refuser une
+     * demande que le commercial vient d’annuler (ou qu’un autre responsable vient de traiter).
+     */
     private function decide(CommercialZoneRequest $request, ZoneRequestStatus $status, ?string $comment, Admin $admin): void
     {
-        $request->update(['status' => $status, 'decision_comment' => $comment, 'decided_by_admin_id' => $admin->getKey(), 'decided_at' => now()]);
+        $decided = CommercialZoneRequest::query()->whereKey($request->getKey())->where('status', ZoneRequestStatus::EnAttente)
+            ->update(['status' => $status, 'decision_comment' => $comment, 'decided_by_admin_id' => $admin->getKey(), 'decided_at' => now()]);
+
+        if ($decided === 0) {
+            throw ValidationException::withMessages(['commercial' => 'Cette demande a déjà été traitée.']);
+        }
+
+        $request->refresh();
     }
 
     /**

@@ -2,10 +2,12 @@
 
 namespace App\Support\Payments;
 
+use App\Enums\PaymentTransactionStatus;
 use App\Models\PaymentTransaction;
 use DateTimeInterface;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 /**
  * Éléments en cours de paiement. Tant qu’une demande de paiement est en cours sur un élément (acompte, échéance,
@@ -30,20 +32,22 @@ class PaymentHolds
     }
 
     /**
-     * Retient tous les éléments, ou aucun : si l’un d’eux est déjà en cours de paiement, la demande est refusée.
+     * Retient tous les éléments, ou aucun : si l’un d’eux est déjà en cours de paiement, la demande est refusée
+     * (409 payment_in_progress, voir inProgress()).
      *
      * @param  list<array{0: string, 1: string}>  $targets  [type, identifiant]
+     * @param  Model|null  $payer  Payeur de la demande : sans lui, le refus ne désigne aucun paiement.
      */
-    public function acquire(array $targets, string $holder): void
+    public function acquire(array $targets, string $holder, ?Model $payer = null): void
     {
-        DB::transaction(function () use ($targets, $holder): void {
+        DB::transaction(function () use ($targets, $holder, $payer): void {
             foreach ($targets as [$type, $id]) {
                 // Une retenue expirée ne tombe que si son paiement n’est plus ouvert (ou n’a jamais été enregistré).
                 DB::table('payment_holds')
                     ->where('target_type', $type)
                     ->where('target_id', $id)
                     ->where('expires_at', '<', now())
-                    ->whereNotExists(fn ($query) => $query->from('payment_transactions')->whereColumn('payment_transactions.id', 'payment_holds.transaction_id')->whereIn('payment_transactions.status', ['initiee', 'en_attente']))
+                    ->whereNotExists(fn ($query) => $query->from('payment_transactions')->whereColumn('payment_transactions.id', 'payment_holds.transaction_id')->whereIn('payment_transactions.status', [PaymentTransactionStatus::Initiee->value, PaymentTransactionStatus::EnAttente->value]))
                     ->delete();
 
                 $held = DB::table('payment_holds')->insertOrIgnore([
@@ -54,10 +58,33 @@ class PaymentHolds
                 ]);
 
                 if ($held === 0) {
-                    throw ValidationException::withMessages(['payment' => 'Un paiement est déjà en cours pour cet élément. Patientez quelques instants avant de réessayer.']);
+                    throw $this->inProgress($type, $id, $payer);
                 }
             }
         });
+    }
+
+    /**
+     * Refus d’un second paiement de l’élément : 409 { message, code: payment_in_progress, data?: { transaction_id } }.
+     * transaction_id n’est donné que si le paiement ouvert qui détient la retenue est celui du même payeur : jamais
+     * l’identifiant du paiement d’un autre compte. Absent tant que la transaction n’est pas encore enregistrée.
+     */
+    public function inProgress(string $type, string $id, ?Model $payer): HttpResponseException
+    {
+        $transactionId = $payer === null ? null : DB::table('payment_holds')
+            ->join('payment_transactions', 'payment_transactions.id', '=', 'payment_holds.transaction_id')
+            ->where('payment_holds.target_type', $type)
+            ->where('payment_holds.target_id', $id)
+            ->where('payment_transactions.payer_type', $payer->getMorphClass())
+            ->where('payment_transactions.payer_id', $payer->getKey())
+            ->whereIn('payment_transactions.status', [PaymentTransactionStatus::Initiee->value, PaymentTransactionStatus::EnAttente->value])
+            ->value('payment_transactions.id');
+
+        return new HttpResponseException(response()->json([
+            'message' => 'Un paiement est déjà en cours pour cet élément. Patientez quelques instants avant de réessayer.',
+            'code' => 'payment_in_progress',
+            ...($transactionId === null ? [] : ['data' => ['transaction_id' => (string) $transactionId]]),
+        ], 409));
     }
 
     /**
@@ -69,7 +96,7 @@ class PaymentHolds
             ->where('target_type', $type)
             ->where('target_id', $id)
             ->where(fn ($query) => $query->where('expires_at', '>=', now())
-                ->orWhereExists(fn ($query) => $query->from('payment_transactions')->whereColumn('payment_transactions.id', 'payment_holds.transaction_id')->whereIn('payment_transactions.status', ['initiee', 'en_attente'])))
+                ->orWhereExists(fn ($query) => $query->from('payment_transactions')->whereColumn('payment_transactions.id', 'payment_holds.transaction_id')->whereIn('payment_transactions.status', [PaymentTransactionStatus::Initiee->value, PaymentTransactionStatus::EnAttente->value])))
             ->exists();
     }
 

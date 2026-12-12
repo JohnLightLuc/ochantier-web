@@ -43,4 +43,14 @@ class AccountController extends Controller
 
         return ApiResponse::success($this->account->summary($commercial), 'Demande envoyée à votre responsable', 201);
     }
+
+    /**
+     * Annule la demande de changement de zone en attente ; 404 s’il n’y en a pas.
+     */
+    public function cancelZoneRequest(Request $request): JsonResponse
+    {
+        abort_unless($this->account->cancelZoneRequest(EnsureActiveCommercial::profile($request)), 404, 'Aucune demande de changement en attente.');
+
+        return ApiResponse::success(null, 'Demande annulée.');
+    }
 }

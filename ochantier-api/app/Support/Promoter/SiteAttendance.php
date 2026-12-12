@@ -341,13 +341,18 @@ class SiteAttendance
 
     /**
      * « Valider la journée » : chaque ouvrier a son départ ou son absence. Les journées validées ne sont plus
-     * modifiables ; la progression calendaire des missions est mise à jour.
+     * modifiables ; la progression calendaire des missions est mise à jour. Idempotent : valider une journée déjà
+     * validée (rejeu, double appui, deux appareils) renvoie son bilan sans rien revalider.
      *
      * @return array<string, mixed> la feuille de pointage validée
      */
     public function validateDay(Site $site, User $author, CarbonImmutable $date): array
     {
         $sheet = $this->day($site, $date);
+
+        if ($sheet['validated']) {
+            return $sheet;
+        }
 
         if (! $sheet['is_open']) {
             throw ValidationException::withMessages(['date' => $sheet['closed_message'] ?? 'Le pointage n’est pas ouvert ce jour-là.']);
@@ -357,16 +362,20 @@ class SiteAttendance
             throw ValidationException::withMessages(['date' => 'Aucun ouvrier n’est attendu ce jour-là.']);
         }
 
-        if ($sheet['validated']) {
-            throw ValidationException::withMessages(['date' => 'La journée du '.$this->dateLabel($date).' est déjà validée.']);
-        }
-
         if (! $sheet['can_validate']) {
             throw ValidationException::withMessages(['date' => 'Pointez le départ ou l’absence de chaque ouvrier : '.$sheet['stats']['pending'].' pointage'.($sheet['stats']['pending'] > 1 ? 's' : '').' à compléter.']);
         }
 
         DB::transaction(function () use ($site, $author, $date): void {
             $assignments = $this->assignmentsOn($site, $date);
+
+            // Deux validations simultanées : la seconde attend la première, puis ne revalide rien.
+            $locked = WorkDay::query()->whereIn('assignment_id', $assignments->pluck('id'))->where('work_date', $date->toDateString())->lockForUpdate()->get(['id', 'validated_at']);
+
+            if ($locked->isNotEmpty() && $locked->every(fn (WorkDay $day) => $day->validated_at !== null)) {
+                return;
+            }
+
             $days = $this->workDays($assignments, $date);
 
             foreach ($days as $day) {

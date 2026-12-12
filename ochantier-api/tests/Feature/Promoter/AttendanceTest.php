@@ -152,22 +152,39 @@ class AttendanceTest extends PromoterTestCase
         // 8 h 35 : 35 min d’heures supplémentaires payées (seuil de 30 min), 25 000 × 515 / 480.
         $this->assertSame('Montant de la journée : '.number_format(26823, 0, ',', "\u{00A0}")."\u{00A0}FCFA", $sheet['validation_hint']);
 
-        $this->postJson("/api/v1/promoter/sites/{$this->site->id}/attendance/{$date}/validate")
+        $validated = $this->postJson("/api/v1/promoter/sites/{$this->site->id}/attendance/{$date}/validate")
             ->assertOk()
             ->assertJsonPath('message', 'Journée du '.today()->locale('fr')->translatedFormat('j M').' validée')
             ->assertJsonPath('data.validated', true)
             ->assertJsonPath('data.amount', 26823)
-            ->assertJsonPath('data.rows.0.actions', []);
+            ->assertJsonPath('data.rows.0.actions', [])
+            ->json();
 
         $this->assertSame(WorkDayStatus::Valide, WorkDay::query()->where('assignment_id', $kouame->id)->sole()->status);
         $mission = $kouame->mission->refresh();
         $this->assertSame(1, $mission->validated_days);
         $this->assertEquals(10.0, (float) $mission->calendar_progress);
 
+        // Rejouer la validation (réseau perdu, double appui) renvoie le même bilan, sans rien revalider.
+        $validatedAt = WorkDay::query()->where('assignment_id', $kouame->id)->sole()->validated_at;
+        $this->travel(5)->minutes();
         $this->postJson("/api/v1/promoter/sites/{$this->site->id}/attendance/{$date}/validate")
-            ->assertJsonValidationErrors(['date' => 'La journée du '.today()->locale('fr')->translatedFormat('j M Y').' est déjà validée.']);
+            ->assertOk()
+            ->assertExactJson($validated);
+        $this->assertEquals($validatedAt, WorkDay::query()->where('assignment_id', $kouame->id)->sole()->validated_at);
+        $this->assertSame(1, $mission->refresh()->validated_days);
         $this->postJson("/api/v1/promoter/sites/{$this->site->id}/attendance/absences", ['assignment_id' => $kouame->id])
             ->assertJsonValidationErrors(['date']);
+    }
+
+    public function test_the_day_of_a_site_of_another_account_cannot_be_validated(): void
+    {
+        $this->onWorkDay();
+        $date = today()->toDateString();
+
+        $this->actingAsPromoter(User::factory()->promoter()->create());
+        $this->postJson("/api/v1/promoter/sites/{$this->site->id}/attendance/{$date}/validate")->assertNotFound()->assertJsonMissingPath('data');
+        $this->assertSame(0, WorkDay::query()->whereNotNull('validated_at')->count());
     }
 
     public function test_the_history_lists_past_days_and_presence_rates(): void
