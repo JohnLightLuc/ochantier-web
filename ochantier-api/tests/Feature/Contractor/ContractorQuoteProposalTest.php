@@ -19,6 +19,7 @@ use App\Support\Payments\PaymentHolds;
 use App\Support\Promoter\QuoteRequests;
 use Carbon\CarbonImmutable;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class ContractorQuoteProposalTest extends ContractorMarketTestCase
 {
@@ -258,6 +259,23 @@ class ContractorQuoteProposalTest extends ContractorMarketTestCase
             ->assertUnprocessable()
             ->assertJsonPath('errors.quote.0', 'Le promoteur a publié son offre à partir de vos devis : vous ne pouvez plus envoyer de version corrigée.');
         $this->asPromoter()->getJson("/api/v1/promoter/sites/{$site['id']}/quote-request")->assertJsonPath('data.trades.0.quote.version', 2);
+    }
+
+    /**
+     * @param  array{latitude: float, longitude: float}|null  $location
+     */
+    #[DataProvider('siteLocations')]
+    public function test_the_ordered_mission_sms_links_to_the_site_location(?array $location, ?string $link): void
+    {
+        $site = $this->quoteRequest('Villa Riviera', 'Cocody', ['electricien']);
+        $this->locate($site['id'], $location);
+        $proposal = $this->asContractor()->propose($this->line($site, 'electricien')->id)->json('data.id');
+        $this->sms->sent = [];
+
+        $this->asPromoter()->postJson('/api/v1/promoter/payments', ['quote_bid_ids' => [$proposal], 'operator_code' => 'orange_money', 'dial_code' => '225', 'phone_number' => '0712349999'], ['Idempotency-Key' => 'devis-lien-chantier'])
+            ->assertCreated();
+
+        $this->assertSmsSiteLink($link, 'Proposition acceptée · mission confirmée', 'proposal.ordered');
     }
 
     public function test_the_reschedule_sms_links_to_the_site_location_without_an_extra_segment(): void

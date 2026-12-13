@@ -12,6 +12,7 @@ use App\Models\QuoteBid;
 use App\Models\QuoteRequestTrade;
 use App\Support\Auth\AdminSessions;
 use App\Support\Auth\DeviceContext;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Visite d’un devis : déclarée faite par le professionnel, confirmée ou contestée par le promoteur (confirmée d’office
@@ -121,6 +122,40 @@ class QuoteVisitConfirmationTest extends ContractorMarketTestCase
         $this->assertTrue($this->promoterNotified('quote.visit_decided'));
         $this->assertTrue(AuditLog::query()->where('action', 'quote_request.visit_cancelled')->exists());
         $this->assertSame([], $this->payable());
+    }
+
+    /**
+     * Contestation, puis visite à refaire : le professionnel doit retourner sur le chantier, ses SMS portent le lien de
+     * localisation.
+     *
+     * @param  array{latitude: float, longitude: float}|null  $location
+     */
+    #[DataProvider('siteLocations')]
+    public function test_the_contest_and_the_visit_to_redo_sms_link_to_the_site_location(?array $location, ?string $link): void
+    {
+        $this->locate($this->site, $location);
+        $this->sms->sent = [];
+
+        $this->asPromoter()->postJson($this->confirmation(), ['confirmed' => false, 'reason' => 'Personne n’est venu au rendez-vous.'])->assertOk();
+        $this->assertSmsSiteLink($link, 'Visite contestée par le promoteur', 'visit.contested');
+
+        $operations = app(AdminSessions::class)->open(Admin::factory()->role('operations')->create(), new DeviceContext('Chrome', null, 'web', null, '127.0.0.1', 'phpunit'))->accessToken;
+        $this->withAccessToken($operations)->postJson("/api/v1/admin/quote-requests/{$this->line}/visit-decision", ['decision' => 'annuler', 'reason' => 'Le professionnel reconnaît ne pas être venu.'])->assertOk();
+        $this->assertSmsSiteLink($link, 'Visite à refaire', 'visit.contest_decided');
+    }
+
+    /**
+     * Visite confirmée par le Back Office : rien à faire sur le chantier, le SMS reste sans lien.
+     */
+    public function test_a_visit_confirmed_by_the_back_office_sms_has_no_site_link(): void
+    {
+        $this->locate($this->site, ['latitude' => 5.3226517, 'longitude' => -4.0197512]);
+        $this->asPromoter()->postJson($this->confirmation(), ['confirmed' => false, 'reason' => 'Je ne sais pas.'])->assertOk();
+        $this->sms->sent = [];
+
+        $operations = app(AdminSessions::class)->open(Admin::factory()->role('operations')->create(), new DeviceContext('Chrome', null, 'web', null, '127.0.0.1', 'phpunit'))->accessToken;
+        $this->withAccessToken($operations)->postJson("/api/v1/admin/quote-requests/{$this->line}/visit-decision", ['decision' => 'confirmer', 'reason' => 'Photos fournies.'])->assertOk();
+        $this->assertSmsSiteLink(null, 'Visite confirmée par O’CHANTIER', 'visit.contest_decided');
     }
 
     public function test_the_back_office_can_confirm_a_contested_visit(): void
