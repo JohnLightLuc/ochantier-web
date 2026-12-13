@@ -154,4 +154,18 @@ class ContractorSiteTest extends ContractorMarketTestCase
             ->assertJsonPath('message', 'Chantier non accessible : il ne vous est pas attribué.');
         $this->getJson('/api/v1/contractor/sites/'.Site::query()->where('label', 'Entrepôt Treichville')->value('id').'/timeline')->assertNotFound();
     }
+
+    /**
+     * Clé lue par l’app installée : info.location (point du chantier, clé sœur de info.address), null sans point.
+     */
+    public function test_the_overview_exposes_the_site_location_next_to_the_address(): void
+    {
+        $this->locate($this->offer->site_id, self::SITE_POINT);
+        $this->asContractor()->getJson("/api/v1/contractor/sites/{$this->offer->site_id}")
+            ->assertJsonPath('data.info.address', '12 Rue des Jardins')
+            ->assertJsonPath('data.info.location', self::SITE_POINT);
+
+        $this->locate($this->offer->site_id, null);
+        $this->getJson("/api/v1/contractor/sites/{$this->offer->site_id}")->assertJsonPath('data.info.location', null);
+    }
 }

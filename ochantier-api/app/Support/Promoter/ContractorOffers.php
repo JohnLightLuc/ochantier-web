@@ -244,7 +244,7 @@ class ContractorOffers
 
     /**
      * « Choisir cette offre » : une seule offre retenue, le chantier attend l’acompte. Le choix reste modifiable tant
-     * que l’acompte n’est pas payé. Le SMS à l’entrepreneur porte le lien de localisation du chantier.
+     * que l’acompte n’est pas payé.
      */
     public function choose(Site $site, ContractorBid $bid, User $author): ContractorBid
     {
@@ -267,8 +267,7 @@ class ContractorOffers
             }
 
             DB::afterCommit(fn () => app(ContractorNotifier::class)->notify($bid->contractor, 'offer.chosen', 'Votre offre a été retenue',
-                $site->label.' : l’attribution sera effective après la confirmation de l’acompte du promoteur.', ['type' => 'offer_response', 'id' => $bid->id], $bid,
-                smsSuffix: ContractorNotifier::mapLink($site->location)));
+                $site->label.' : l’attribution sera effective après la confirmation de l’acompte du promoteur.', ['type' => 'offer_response', 'id' => $bid->id], $bid));
 
             return $bid->refresh();
         });
@@ -384,8 +383,7 @@ class ContractorOffers
 
     /**
      * Acompte payé : l’offre est retenue, les autres ne le sont pas ; le forfait devient un besoin et une mission
-     * avec l’instantané tarifaire et l’échéancier. Le SMS d’attribution porte le lien de localisation du chantier.
-     * Renvoie l’échéance d’acompte réglée par le paiement.
+     * avec l’instantané tarifaire et l’échéancier. Renvoie l’échéance d’acompte réglée par le paiement.
      *
      * @return Collection<int, PaymentSchedule>
      */
@@ -448,8 +446,7 @@ class ContractorOffers
         DB::afterCommit(function () use ($bid, $others, $site, $prices): void {
             $notifier = app(ContractorNotifier::class);
             $notifier->notify($bid->contractor, 'offer.attributed', 'Chantier attribué',
-                'Acompte de '.number_format($prices['deposit'], 0, ',', "\u{00A0}")."\u{00A0}FCFA confirmé pour « ".$site->label.' ». Préparez votre équipe.', ['type' => 'site', 'id' => $site->id], $bid,
-                smsSuffix: ContractorNotifier::mapLink($site->location));
+                'Acompte de '.number_format($prices['deposit'], 0, ',', "\u{00A0}")."\u{00A0}FCFA confirmé pour « ".$site->label.' ». Préparez votre équipe.', ['type' => 'site', 'id' => $site->id], $bid);
 
             foreach ($others as $other) {
                 $notifier->notify($other->contractor, 'offer.not_retained', 'Offre non retenue', $site->label.' : le promoteur a choisi une autre offre.', ['type' => 'offer_response', 'id' => $other->id], $other);
