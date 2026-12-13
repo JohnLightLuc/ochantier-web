@@ -11,8 +11,10 @@ use App\Enums\SubscriptionStatus;
 use App\Enums\WorkerVerificationStatus;
 use App\Models\Commune;
 use App\Models\Contractor;
+use App\Models\Notification;
 use App\Models\Offer;
 use App\Models\QuoteRequestTrade;
+use App\Models\Site;
 use App\Models\Subscription;
 use App\Models\SubscriptionPlan;
 use App\Models\Trade;
@@ -181,5 +183,44 @@ abstract class ContractorMarketTestCase extends ContractorTestCase
             'current_period_end' => today()->addYear()->toDateString(),
             'auto_renew' => true,
         ]);
+    }
+
+    /**
+     * Chantier avec ou sans coordonnées, et lien de localisation attendu à la fin du SMS (aucun sans coordonnées).
+     *
+     * @return array<string, array{0: array{latitude: float, longitude: float}|null, 1: string|null}>
+     */
+    public static function siteLocations(): array
+    {
+        return [
+            'avec coordonnées' => [['latitude' => 5.3226517, 'longitude' => -4.0197512], 'https://maps.google.com/?q=5.3226517,-4.0197512'],
+            'sans coordonnées' => [null, null],
+        ];
+    }
+
+    /**
+     * @param  array{latitude: float, longitude: float}|null  $location
+     */
+    protected function locate(string $siteId, ?array $location): void
+    {
+        Site::query()->findOrFail($siteId)->update(['location' => $location]);
+    }
+
+    /**
+     * SMS « titre » reçu par l’entrepreneur connecté : il se termine par le lien de localisation entier quand le
+     * chantier a des coordonnées, il n’en a aucun sinon. Le centre de notifications (et le push) ne l’affichent jamais.
+     */
+    protected function assertSmsSiteLink(?string $link, string $title, string $event): void
+    {
+        $sms = collect($this->sms->sent)->where('phone', '+2250712345678')->pluck('message')
+            ->filter(fn (string $message) => str_starts_with($message, 'O’CHANTIER : '.$title.'. '))->sole();
+
+        if ($link === null) {
+            $this->assertStringNotContainsString('maps.google.com', $sms);
+        } else {
+            $this->assertStringEndsWith('. '.$link, $sms);
+        }
+
+        $this->assertStringNotContainsString('maps.google.com', Notification::query()->where('recipient_id', $this->user->id)->where('event_code', $event)->latest('created_at')->firstOrFail()->body);
     }
 }

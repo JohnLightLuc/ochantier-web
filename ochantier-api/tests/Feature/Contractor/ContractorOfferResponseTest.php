@@ -17,6 +17,7 @@ use App\Support\Promoter\ContractorOffers;
 use App\Support\Promoter\PromoterNotifier;
 use App\Support\Promoter\PromoterPayments;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class ContractorOfferResponseTest extends ContractorMarketTestCase
 {
@@ -162,6 +163,24 @@ class ContractorOfferResponseTest extends ContractorMarketTestCase
         $this->assertTrue(Notification::query()->where('recipient_id', $other->contractor->user_id)->where('event_code', 'offer.not_retained')->exists());
 
         $this->getJson('/api/v1/contractor/my-offers?tab=acceptees')->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $mine);
+    }
+
+    /**
+     * @param  array{latitude: float, longitude: float}|null  $location
+     */
+    #[DataProvider('siteLocations')]
+    public function test_the_chosen_and_attributed_sms_link_to_the_site_location(?array $location, ?string $link): void
+    {
+        $this->locate($this->offer->site_id, $location);
+        $mine = $this->asContractor()->respond(['mode' => 'conforme', 'team_size' => 6])->json('data.id');
+        $this->sms->sent = [];
+
+        $this->asPromoter()->postJson("/api/v1/promoter/sites/{$this->offer->site_id}/contractor-offers/{$mine}/choose")->assertOk();
+        $this->assertSmsSiteLink($link, 'Votre offre a été retenue', 'offer.chosen');
+
+        $this->postJson('/api/v1/promoter/payments', ['contractor_bid_id' => $mine, 'operator_code' => 'orange_money', 'dial_code' => '225', 'phone_number' => '0712349999'], ['Idempotency-Key' => 'acompte-lien-chantier'])
+            ->assertCreated();
+        $this->assertSmsSiteLink($link, 'Chantier attribué', 'offer.attributed');
     }
 
     public function test_my_offers_gathers_responses_and_quote_proposals(): void
