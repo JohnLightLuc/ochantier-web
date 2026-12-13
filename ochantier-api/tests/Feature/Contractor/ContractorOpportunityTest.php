@@ -3,6 +3,7 @@
 namespace Tests\Feature\Contractor;
 
 use App\Enums\ContractorVerificationStatus;
+use App\Models\Commune;
 use App\Models\Offer;
 use App\Models\Setting;
 use App\Models\User;
@@ -191,5 +192,29 @@ class ContractorOpportunityTest extends ContractorMarketTestCase
 
         $this->actingAsContractor(User::factory()->contractor()->create());
         $this->getJson('/api/v1/contractor/opportunities')->assertNotFound();
+    }
+
+    /**
+     * Avant la commande, le point exact du chantier n’est jamais exposé : le détail ne donne que site.area, le centre
+     * de la commune (localisation approximative), et les cartes de la liste n’ont aucun point.
+     */
+    public function test_opportunities_only_expose_the_commune_area(): void
+    {
+        $site = $this->quoteRequest('Villa Riviera', 'Cocody', ['electricien']);
+        Commune::query()->where('name', 'Cocody')->update(['location' => ['latitude' => 5.3599517, 'longitude' => -3.9810350]]);
+        $this->locate($site['id'], self::SITE_POINT);
+        $line = $this->line($site, 'electricien');
+
+        $detail = $this->asContractor()->getJson('/api/v1/contractor/opportunities/quotes/'.$line->id)
+            ->assertOk()
+            ->assertJsonPath('data.site.area', ['latitude' => 5.3599517, 'longitude' => -3.981035])
+            ->json('data.site');
+        $this->assertArrayNotHasKey('location', $detail);
+        $this->assertArrayNotHasKey('address', $detail);
+        $this->assertStringNotContainsString('5.3226517', json_encode($detail));
+
+        $card = $this->getJson('/api/v1/contractor/opportunities')->assertJsonPath('data.0.id', $line->id)->json('data.0.site');
+        $this->assertArrayNotHasKey('area', $card);
+        $this->assertArrayNotHasKey('location', $card);
     }
 }

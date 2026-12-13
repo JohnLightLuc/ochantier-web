@@ -17,7 +17,6 @@ use App\Support\Promoter\ContractorOffers;
 use App\Support\Promoter\PromoterNotifier;
 use App\Support\Promoter\PromoterPayments;
 use Illuminate\Testing\TestResponse;
-use PHPUnit\Framework\Attributes\DataProvider;
 
 class ContractorOfferResponseTest extends ContractorMarketTestCase
 {
@@ -166,21 +165,26 @@ class ContractorOfferResponseTest extends ContractorMarketTestCase
     }
 
     /**
-     * @param  array{latitude: float, longitude: float}|null  $location
+     * Offre choisie (acompte en attente) : l’adresse est encore masquée, ni l’API ni le SMS ne révèlent le point du
+     * chantier. Acompte payé : l’API l’expose (attribution.location), le SMS reste sans lien (un segment de plus).
      */
-    #[DataProvider('siteLocations')]
-    public function test_the_chosen_and_attributed_sms_link_to_the_site_location(?array $location, ?string $link): void
+    public function test_the_chosen_and_attributed_sms_never_reveal_the_site_location(): void
     {
-        $this->locate($this->offer->site_id, $location);
+        $this->locate($this->offer->site_id, self::SITE_POINT);
         $mine = $this->asContractor()->respond(['mode' => 'conforme', 'team_size' => 6])->json('data.id');
         $this->sms->sent = [];
 
         $this->asPromoter()->postJson("/api/v1/promoter/sites/{$this->offer->site_id}/contractor-offers/{$mine}/choose")->assertOk();
-        $this->assertSmsSiteLink($link, 'Votre offre a été retenue', 'offer.chosen');
+        $this->assertSmsWithoutSiteLink('Votre offre a été retenue', 'offer.chosen');
+        $this->asContractor()->getJson("/api/v1/contractor/offer-responses/{$mine}")->assertJsonPath('data.attribution', null);
+        $this->asPromoter();
 
         $this->postJson('/api/v1/promoter/payments', ['contractor_bid_id' => $mine, 'operator_code' => 'orange_money', 'dial_code' => '225', 'phone_number' => '0712349999'], ['Idempotency-Key' => 'acompte-lien-chantier'])
             ->assertCreated();
-        $this->assertSmsSiteLink($link, 'Chantier attribué', 'offer.attributed');
+        $this->assertSmsWithoutSiteLink('Chantier attribué', 'offer.attributed');
+        $this->asContractor()->getJson("/api/v1/contractor/offer-responses/{$mine}")
+            ->assertJsonPath('data.attribution.address', '12 Rue des Jardins')
+            ->assertJsonPath('data.attribution.location', self::SITE_POINT);
     }
 
     public function test_my_offers_gathers_responses_and_quote_proposals(): void

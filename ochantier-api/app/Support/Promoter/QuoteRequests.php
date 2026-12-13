@@ -341,8 +341,7 @@ class QuoteRequests
 
     /**
      * Paiement réussi : les offres choisies sont commandées (mission de visite planifiée), les autres ne sont pas
-     * retenues. Les entrepreneurs en sont prévenus ; le SMS de la mission confirmée porte le lien de localisation du
-     * chantier, pour s’y rendre le jour de la visite.
+     * retenues. Les entrepreneurs en sont prévenus.
      *
      * @param  Collection<int, QuoteBid>  $bids
      */
@@ -375,10 +374,9 @@ class QuoteRequests
         DB::afterCommit(function () use ($bids, $notRetained, $request): void {
             $notifier = app(ContractorNotifier::class);
             $title = $request->site->label;
-            $mapLink = ContractorNotifier::mapLink($request->site->location);
 
             foreach ($bids as $bid) {
-                $notifier->proposalEvent($bid, 'proposal.ordered', 'Proposition acceptée · mission confirmée', $title.' : visite le '.$bid->visit_date->format('d/m/Y').($bid->visit_slot ? ', créneau '.$bid->visit_slot : '').'.', $mapLink);
+                $notifier->proposalEvent($bid, 'proposal.ordered', 'Proposition acceptée · mission confirmée', $title.' : visite le '.$bid->visit_date->format('d/m/Y').($bid->visit_slot ? ', créneau '.$bid->visit_slot : '').'.');
             }
 
             foreach ($notRetained as $bid) {
@@ -468,8 +466,7 @@ class QuoteRequests
 
     /**
      * Le promoteur confirme la visite déclarée faite (les frais de visite sont dus au professionnel), ou la conteste
-     * avec un motif (les frais restent bloqués et le Back Office tranche). Le SMS de la contestation porte le lien de
-     * localisation du chantier.
+     * avec un motif (les frais restent bloqués et le Back Office tranche).
      */
     public function confirmVisit(QuoteBid $bid, bool $confirmed, ?string $reason): QuoteBid
     {
@@ -494,8 +491,7 @@ class QuoteRequests
             $confirmed ? 'Visite confirmée' : 'Visite contestée par le promoteur',
             $confirmed
                 ? $site->label.' : le promoteur a confirmé votre visite. Vos frais de visite vous seront versés.'
-                : $site->label.' : le promoteur indique que la visite n’a pas eu lieu ('.rtrim((string) $reason, '. ').'). Vos frais de visite sont suspendus le temps que O’CHANTIER examine la situation.',
-            $confirmed ? null : ContractorNotifier::mapLink($site->location));
+                : $site->label.' : le promoteur indique que la visite n’a pas eu lieu ('.rtrim((string) $reason, '. ').'). Vos frais de visite sont suspendus le temps que O’CHANTIER examine la situation.');
 
         return $bid->refresh();
     }
@@ -524,8 +520,7 @@ class QuoteRequests
 
     /**
      * Décision du Back Office sur une visite contestée : confirmée (les frais sont dus), ou annulée (la visite est à
-     * refaire et le professionnel devra de nouveau la déclarer). Le promoteur et le professionnel sont prévenus ; une
-     * visite à refaire porte, dans le SMS au professionnel, le lien de localisation du chantier.
+     * refaire et le professionnel devra de nouveau la déclarer). Le promoteur et le professionnel sont prévenus.
      */
     public function decideContestedVisit(QuoteBid $bid, bool $confirmed, string $reason, Admin $admin): QuoteBid
     {
@@ -544,8 +539,7 @@ class QuoteRequests
             $confirmed ? 'Visite confirmée par O’CHANTIER' : 'Visite à refaire',
             $confirmed
                 ? $site->label.' : après examen, votre visite est confirmée. Vos frais de visite vous seront versés. '.$detail
-                : $site->label.' : après examen, la visite est considérée comme non réalisée. Convenez d’une visite avec le promoteur puis déclarez-la de nouveau. '.$detail,
-            $confirmed ? null : ContractorNotifier::mapLink($site->location));
+                : $site->label.' : après examen, la visite est considérée comme non réalisée. Convenez d’une visite avec le promoteur puis déclarez-la de nouveau. '.$detail);
         app(PromoterNotifier::class)->notify($site->promoterProfile, 'quote.visit_decided',
             $confirmed ? 'Visite confirmée par O’CHANTIER' : 'Visite à refaire',
             ($confirmed

@@ -19,7 +19,6 @@ use App\Support\Payments\PaymentHolds;
 use App\Support\Promoter\QuoteRequests;
 use Carbon\CarbonImmutable;
 use Illuminate\Testing\TestResponse;
-use PHPUnit\Framework\Attributes\DataProvider;
 
 class ContractorQuoteProposalTest extends ContractorMarketTestCase
 {
@@ -262,20 +261,19 @@ class ContractorQuoteProposalTest extends ContractorMarketTestCase
     }
 
     /**
-     * @param  array{latitude: float, longitude: float}|null  $location
+     * Mission commandée : l’API expose le point (mission.location) ; le SMS reste sans lien (il gagnerait un segment).
      */
-    #[DataProvider('siteLocations')]
-    public function test_the_ordered_mission_sms_links_to_the_site_location(?array $location, ?string $link): void
+    public function test_the_ordered_mission_sms_has_no_site_link(): void
     {
         $site = $this->quoteRequest('Villa Riviera', 'Cocody', ['electricien']);
-        $this->locate($site['id'], $location);
+        $this->locate($site['id'], self::SITE_POINT);
         $proposal = $this->asContractor()->propose($this->line($site, 'electricien')->id)->json('data.id');
         $this->sms->sent = [];
 
         $this->asPromoter()->postJson('/api/v1/promoter/payments', ['quote_bid_ids' => [$proposal], 'operator_code' => 'orange_money', 'dial_code' => '225', 'phone_number' => '0712349999'], ['Idempotency-Key' => 'devis-lien-chantier'])
             ->assertCreated();
 
-        $this->assertSmsSiteLink($link, 'Proposition acceptée · mission confirmée', 'proposal.ordered');
+        $this->assertSmsWithoutSiteLink('Proposition acceptée · mission confirmée', 'proposal.ordered');
     }
 
     public function test_the_reschedule_sms_links_to_the_site_location_without_an_extra_segment(): void
@@ -298,6 +296,7 @@ class ContractorQuoteProposalTest extends ContractorMarketTestCase
         $withoutLink = 'O’CHANTIER : Report validé. Nouvelle date de visite : '.$newDate->format('d/m/Y').', 14:00 – 16:00.';
         $this->assertSame($withoutLink.' https://maps.google.com/?q=5.3226517,-4.0197512', $sms);
         $this->assertSame($this->ucs2Segments($withoutLink), $this->ucs2Segments($sms));
+        $this->assertLessThanOrEqual(2, $this->ucs2Segments($sms));
 
         $notification = Notification::query()->where('recipient_id', $this->user->id)->where('event_code', 'visit.reschedule_accepted')->sole();
         $this->assertStringNotContainsString('maps.google.com', $notification->body);
@@ -428,5 +427,24 @@ class ContractorQuoteProposalTest extends ContractorMarketTestCase
         $contractor->trades()->attach($this->trade($trade));
 
         return $contractor;
+    }
+
+    public function test_the_refused_reschedule_sms_links_to_the_site_location_within_two_segments(): void
+    {
+        $site = $this->quoteRequest('Villa Riviera', 'Cocody', ['electricien']);
+        $this->locate($site['id'], self::SITE_POINT);
+        $proposal = $this->asContractor()->propose($this->line($site, 'electricien')->id)->json('data.id');
+        $agreed = QuoteBid::query()->findOrFail($proposal)->visit_date->format('d/m/Y');
+        $this->artisan('ochantier:simulate-quote-promoter', ['proposal' => $proposal, 'action' => 'commander'])->assertSuccessful();
+
+        $this->asContractor()->postJson("/api/v1/contractor/quote-proposals/{$proposal}/visit/reschedule", ['reason' => 'Empêchement', 'date' => now()->addDays(9)->toDateString(), 'slot' => '08:00 – 10:00'])->assertOk();
+        $this->sms->sent = [];
+        $this->artisan('ochantier:simulate-quote-promoter', ['proposal' => $proposal, 'action' => 'refuser-report'])->assertSuccessful();
+
+        $sms = collect($this->sms->sent)->where('phone', '+2250712345678')->pluck('message')->sole();
+        $withoutLink = 'O’CHANTIER : Report refusé. La visite reste prévue le '.$agreed.', 10:00 – 12:00.';
+        $this->assertSame($withoutLink.' https://maps.google.com/?q=5.3226517,-4.0197512', $sms);
+        $this->assertLessThanOrEqual(2, $this->ucs2Segments($sms));
+        $this->assertStringNotContainsString('maps.google.com', Notification::query()->where('recipient_id', $this->user->id)->where('event_code', 'visit.reschedule_refused')->sole()->body);
     }
 }

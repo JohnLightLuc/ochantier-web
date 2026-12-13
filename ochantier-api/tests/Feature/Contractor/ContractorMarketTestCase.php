@@ -186,17 +186,9 @@ abstract class ContractorMarketTestCase extends ContractorTestCase
     }
 
     /**
-     * Chantier avec ou sans coordonnées, et lien de localisation attendu à la fin du SMS (aucun sans coordonnées).
-     *
-     * @return array<string, array{0: array{latitude: float, longitude: float}|null, 1: string|null}>
+     * Point du chantier utilisé pour vérifier qu’aucun SMS ne le révèle hors des reports de visite.
      */
-    public static function siteLocations(): array
-    {
-        return [
-            'avec coordonnées' => [['latitude' => 5.3226517, 'longitude' => -4.0197512], 'https://maps.google.com/?q=5.3226517,-4.0197512'],
-            'sans coordonnées' => [null, null],
-        ];
-    }
+    protected const SITE_POINT = ['latitude' => 5.3226517, 'longitude' => -4.0197512];
 
     /**
      * @param  array{latitude: float, longitude: float}|null  $location
@@ -207,20 +199,16 @@ abstract class ContractorMarketTestCase extends ContractorTestCase
     }
 
     /**
-     * SMS « titre » reçu par l’entrepreneur connecté : il se termine par le lien de localisation entier quand le
-     * chantier a des coordonnées, il n’en a aucun sinon. Le centre de notifications (et le push) ne l’affichent jamais.
+     * SMS « titre » reçu par l’entrepreneur connecté : même quand le chantier a des coordonnées, il ne porte aucun lien
+     * de localisation (seuls les reports de visite en ont un, et jamais avant que l’adresse soit communicable). Le centre
+     * de notifications non plus.
      */
-    protected function assertSmsSiteLink(?string $link, string $title, string $event): void
+    protected function assertSmsWithoutSiteLink(string $title, string $event): void
     {
         $sms = collect($this->sms->sent)->where('phone', '+2250712345678')->pluck('message')
             ->filter(fn (string $message) => str_starts_with($message, 'O’CHANTIER : '.$title.'. '))->sole();
 
-        if ($link === null) {
-            $this->assertStringNotContainsString('maps.google.com', $sms);
-        } else {
-            $this->assertStringEndsWith('. '.$link, $sms);
-        }
-
+        $this->assertStringNotContainsString('maps.google.com', $sms);
         $this->assertStringNotContainsString('maps.google.com', Notification::query()->where('recipient_id', $this->user->id)->where('event_code', $event)->latest('created_at')->firstOrFail()->body);
     }
 }
