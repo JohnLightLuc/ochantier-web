@@ -5,8 +5,9 @@ namespace App\Http\Requests\V1\Contractor;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
- * Filtres du catalogue « Choisir des ouvriers » : trade_id, city_id, search, max_rate, available ; site_id signale
- * les ouvriers déjà dans l’équipe de ce chantier. Pagination facultative : page, per_page (ou son alias limit), 20 par
+ * Filtres du catalogue « Choisir des ouvriers » : trade_id, city_id, search, max_rate. Le catalogue ne propose que des
+ * ouvriers disponibles (available n’est plus qu’accepté) : site_id écarte ceux déjà dans l’équipe de ce chantier, et
+ * la période (start_date et end_date, sinon les dates du chantier) ceux déjà affectés ailleurs. Pagination facultative : page, per_page (ou son alias limit), 20 par
  * défaut dès que l’un des trois est envoyé ; sans eux, la liste reste celle d’avant (100 ouvriers au plus).
  */
 class WorkerCatalogRequest extends FormRequest
@@ -27,6 +28,8 @@ class WorkerCatalogRequest extends FormRequest
             'search' => ['nullable', 'string', 'max:100'],
             'max_rate' => ['nullable', 'integer', 'min:1'],
             'available' => ['nullable', 'boolean'],
+            'start_date' => ['nullable', 'required_with:end_date', 'date_format:Y-m-d'],
+            'end_date' => ['nullable', 'required_with:start_date', 'date_format:Y-m-d', 'after_or_equal:start_date'],
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:'.self::MAX_PER_PAGE],
             'limit' => ['nullable', 'integer', 'min:1', 'max:'.self::MAX_PER_PAGE],
@@ -34,15 +37,25 @@ class WorkerCatalogRequest extends FormRequest
     }
 
     /**
-     * Filtres du catalogue, available ramené à un booléen.
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'start_date.required_with' => 'Renseignez la période.',
+            'end_date.required_with' => 'Renseignez la période.',
+            'end_date.after_or_equal' => 'La date de fin doit suivre la date de début.',
+        ];
+    }
+
+    /**
+     * Filtres du catalogue (sans available : seuls les ouvriers disponibles sont proposés).
      *
      * @return array<string, mixed>
      */
     public function filters(): array
     {
-        $filters = collect($this->validated())->except(['page', 'per_page', 'limit'])->all();
-
-        return [...$filters, 'available' => (bool) ($filters['available'] ?? false)];
+        return collect($this->validated())->except(['page', 'per_page', 'limit', 'available'])->all();
     }
 
     /**

@@ -39,27 +39,26 @@ class ContractorTeamTest extends ContractorMarketTestCase
         $this->asContractor();
     }
 
-    public function test_the_catalog_lists_validated_workers_with_their_net_rate(): void
+    public function test_the_catalog_lists_only_available_validated_workers_with_their_net_rate(): void
     {
         $mason = $this->worker('Yao Koffi', 'macon', 20000);
         $this->worker('Awa Traoré', 'plombier', 18000);
         $this->worker('Ali Ouattara', 'macon', 15000, AvailabilityStatus::Indisponible);
+        $this->worker('Bamba Seydou', 'macon', 22000, AvailabilityStatus::Occupe);
         $this->worker('Refusé Dossier', 'macon', 9000, status: WorkerVerificationStatus::Refuse);
 
         $this->getJson('/api/v1/contractor/workers?trade_id='.$this->trade('macon'))
             ->assertOk()
-            ->assertJsonPath('meta.count', 2)
+            ->assertJsonPath('meta.count', 1)
             ->assertJsonPath('data.0.name', 'Yao Koffi')
             ->assertJsonPath('data.0.daily_rate', 20000)
             ->assertJsonPath('data.0.tag', 'Disponible')
-            ->assertJsonPath('data.1.selectable', false);
-        $this->getJson('/api/v1/contractor/workers?available=1&max_rate=19000')->assertJsonPath('meta.count', 1)->assertJsonPath('data.0.name', 'Awa Traoré');
+            ->assertJsonPath('data.0.selectable', true)
+            ->assertJsonPath('data.0.unavailable_reason', null);
+        $this->getJson('/api/v1/contractor/workers?available=0&max_rate=19000')->assertJsonPath('meta.count', 1)->assertJsonPath('data.0.name', 'Awa Traoré');
 
         $this->assign([$mason])->assertCreated();
 
-        $this->getJson("/api/v1/contractor/workers?site_id={$this->site}&search=yao")
-            ->assertJsonPath('data.0.in_team', true)
-            ->assertJsonPath('data.0.tag', 'Dans l’équipe');
         $this->getJson("/api/v1/contractor/workers/{$mason->id}")
             ->assertOk()
             ->assertJsonPath('data.busy_periods.0.start_date', $this->day(10));
@@ -72,10 +71,9 @@ class ContractorTeamTest extends ContractorMarketTestCase
 
         $this->getJson('/api/v1/contractor/workers')
             ->assertOk()
-            ->assertJsonPath('meta', ['count' => 2])
-            ->assertJsonCount(2, 'data')
-            ->assertJsonPath('data.0.unavailable_reason', null)
-            ->assertJsonPath('data.1.unavailable_reason', ['value' => 'indisponible', 'label' => 'Indisponible']);
+            ->assertJsonPath('meta', ['count' => 1])
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.name', 'Yao Koffi');
     }
 
     public function test_the_catalog_paginates_on_demand_in_a_stable_order(): void
@@ -83,7 +81,8 @@ class ContractorTeamTest extends ContractorMarketTestCase
         $this->worker('Yao Koffi', 'macon', 20000);
         $this->worker('Awa Koffi', 'plombier', 18000);
         $this->worker('Ali Koffi', 'macon', 15000);
-        $this->worker('Bamba Seydou', 'macon', 22000, AvailabilityStatus::Occupe);
+        $this->worker('Bamba Seydou', 'macon', 22000);
+        $this->worker('Issa Occupé', 'macon', 21000, AvailabilityStatus::Occupe);
 
         $first = $this->getJson('/api/v1/contractor/workers?per_page=3')
             ->assertOk()
@@ -92,32 +91,49 @@ class ContractorTeamTest extends ContractorMarketTestCase
         $second = $this->getJson('/api/v1/contractor/workers?limit=3&page=2')
             ->assertOk()
             ->assertJsonPath('meta.count', 1)
-            ->assertJsonPath('data.0.name', 'Bamba Seydou')
-            ->assertJsonPath('data.0.unavailable_reason', ['value' => 'occupe', 'label' => 'Occupé'])
             ->json('data.*.id');
 
         $this->assertSame([], array_intersect($first, $second));
         $this->assertSame($first, $this->getJson('/api/v1/contractor/workers?per_page=3')->json('data.*.id'));
 
-        $this->getJson('/api/v1/contractor/workers?page=2&trade_id='.$this->trade('macon').'&available=1')
+        $this->getJson('/api/v1/contractor/workers?page=2&trade_id='.$this->trade('macon'))
             ->assertOk()
             ->assertJsonPath('data', [])
-            ->assertJsonPath('meta', ['count' => 0, 'current_page' => 2, 'last_page' => 1, 'per_page' => 20, 'total' => 2]);
+            ->assertJsonPath('meta', ['count' => 0, 'current_page' => 2, 'last_page' => 1, 'per_page' => 20, 'total' => 3]);
         $this->getJson('/api/v1/contractor/workers?per_page=101&page=0')
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['per_page', 'page']);
     }
 
-    public function test_the_catalog_explains_why_a_team_member_cannot_be_selected(): void
+    public function test_the_catalog_hides_the_team_of_the_site(): void
     {
         $mason = $this->worker('Yao Koffi', 'macon', 20000);
+        $this->worker('Ali Koffi', 'macon', 15000);
         $this->assign([$mason])->assertCreated();
 
-        $this->getJson("/api/v1/contractor/workers?site_id={$this->site}&search=yao&page=1")
+        $this->getJson("/api/v1/contractor/workers?site_id={$this->site}&search=koffi&page=1")
             ->assertOk()
-            ->assertJsonPath('data.0.selectable', false)
-            ->assertJsonPath('data.0.unavailable_reason', ['value' => 'in_team', 'label' => 'Déjà dans l’équipe'])
-            ->assertJsonPath('meta.total', 1);
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.name', 'Ali Koffi');
+    }
+
+    public function test_the_catalog_hides_workers_already_assigned_over_the_period(): void
+    {
+        $mason = $this->worker('Yao Koffi', 'macon', 20000);
+        $this->assign([$mason], $this->day(10), $this->day(20))->assertCreated();
+
+        $this->getJson('/api/v1/contractor/workers?search=yao&start_date='.$this->day(15).'&end_date='.$this->day(25))
+            ->assertOk()
+            ->assertJsonPath('meta.count', 0);
+        $this->getJson('/api/v1/contractor/workers?search=yao&start_date='.$this->day(21).'&end_date='.$this->day(30))
+            ->assertOk()
+            ->assertJsonPath('meta.count', 1);
+        $this->getJson('/api/v1/contractor/workers?search=yao')->assertOk()->assertJsonPath('meta.count', 1);
+
+        $this->assign([$mason], $this->day(21), $this->day(30))->assertCreated();
+        $this->getJson('/api/v1/contractor/workers?start_date='.$this->day(21))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['end_date' => 'Renseignez la période.']);
     }
 
     public function test_direct_assignments_wait_for_the_worker_agreement(): void
