@@ -5231,7 +5231,7 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/contractor/workers?site_id={{contractor_site_id}}&available=1",
+              "raw": "{{base_url}}/contractor/workers?site_id={{contractor_site_id}}",
               "host": [
                 "{{base_url}}"
               ],
@@ -5243,14 +5243,10 @@
                 {
                   "key": "site_id",
                   "value": "{{contractor_site_id}}"
-                },
-                {
-                  "key": "available",
-                  "value": "1"
                 }
               ]
             },
-            "description": "Écran « Choisir des ouvriers » : ouvriers validés par O’CHANTIER, disponibles d’abord puis par note, avec leur **tarif journalier net déclaré**.\n\n| Paramètre | Description |\n|---|---|\n| `site_id` | Chantier attribué : signale `in_team` (déjà dans l’équipe). |\n| `trade_id` | Métier. |\n| `city_id` | Ville de résidence. |\n| `search` | Nom ou métier. |\n| `max_rate` | Tarif journalier maximum (FCFA). |\n| `available` | `1` : disponibles uniquement. |\n\nChaque ouvrier : `name`, `initials`, `photo_url`, `trade`, `other_trades`, `experience_years`, `commune`, `daily_rate`, `rating`, `missions_completed`, `available`, `in_team`, `selectable`, `tag` (Disponible, Indisponible, Dans l’équipe)."
+            "description": "Écran « Choisir des ouvriers » : seuls les ouvriers validés par O’CHANTIER **et disponibles**, par note, avec leur **tarif journalier net déclaré**.\n\n| Paramètre | Description |\n|---|---|\n| `site_id` | Chantier attribué : masque les ouvriers déjà dans son équipe, et ceux déjà affectés ailleurs sur ce qu’il reste de ses dates (sans `start_date`/`end_date`). |\n| `trade_id` | Métier. |\n| `city_id` | Ville de résidence. |\n| `search` | Nom ou métier. |\n| `max_rate` | Tarif journalier maximum (FCFA). |\n| `start_date`, `end_date` | Période de l’affectation (AAAA-MM-JJ, les deux ensemble) : masque les ouvriers déjà affectés sur ces dates. Un ouvrier proposé peut donc être affecté sur cette période. |\n| `available` | Ignoré : le catalogue ne renvoie que des ouvriers disponibles (statut déclaré « Disponible »). |\n\nChaque ouvrier : `name`, `initials`, `photo_url`, `trade`, `other_trades`, `experience_years`, `commune`, `daily_rate`, `rating`, `missions_completed`, `available`, `in_team`, `selectable`, `tag` (toujours « Disponible »)."
           },
           "response": [
             {

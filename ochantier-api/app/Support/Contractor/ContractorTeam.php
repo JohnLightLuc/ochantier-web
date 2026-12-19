@@ -56,21 +56,19 @@ class ContractorTeam
     public function __construct(private WorkerCatalog $catalog, private ContractorSites $sites, private ContractorNotifier $notifier, private MediaStore $media, private ContractorSubscriptions $subscriptions) {}
 
     /**
-     * Catalogue « Choisir des ouvriers » : ouvriers validés, disponibles d’abord, avec leur tarif net déclaré (100 au
-     * plus, sans pagination). Filtres : trade_id, city_id (commune de résidence), search, max_rate (tarif net
-     * maximum), available.
+     * Catalogue « Choisir des ouvriers » : ouvriers validés et disponibles, avec leur tarif net déclaré (100 au plus,
+     * sans pagination). Filtres : trade_id, city_id (commune de résidence), search, max_rate (tarif net maximum),
+     * start_date et end_date (période de l’affectation). Voir catalogQuery() pour ce qui rend un ouvrier disponible.
      *
      * @param  array<string, mixed>  $filters
      * @return Collection<int, array<string, mixed>>
      */
-    public function catalog(array $filters, ?Site $site = null): Collection
+    public function catalog(Contractor $contractor, array $filters, ?Site $site = null): Collection
     {
-        $team = $this->teamWorkerIds($site);
-
-        return $this->catalogQuery($filters)
+        return $this->catalogQuery($contractor, $filters, $site)
             ->limit(100)
             ->get()
-            ->map(fn (Worker $worker) => $this->worker($worker, in_array($worker->id, $team, true)));
+            ->map(fn (Worker $worker) => $this->worker($worker, false));
     }
 
     /**
@@ -79,13 +77,12 @@ class ContractorTeam
      * @param  array<string, mixed>  $filters
      * @return array{workers: Collection<int, array<string, mixed>>, total: int}
      */
-    public function catalogPage(array $filters, ?Site $site, int $perPage, int $page): array
+    public function catalogPage(Contractor $contractor, array $filters, ?Site $site, int $perPage, int $page): array
     {
-        $team = $this->teamWorkerIds($site);
-        $query = $this->catalogQuery($filters);
+        $query = $this->catalogQuery($contractor, $filters, $site);
 
         return [
-            'workers' => (clone $query)->forPage($page, $perPage)->get()->map(fn (Worker $worker) => $this->worker($worker, in_array($worker->id, $team, true))),
+            'workers' => (clone $query)->forPage($page, $perPage)->get()->map(fn (Worker $worker) => $this->worker($worker, false)),
             'total' => (clone $query)->reorder()->count(),
         ];
     }
@@ -420,12 +417,42 @@ class ContractorTeam
      * @param  array<string, mixed>  $filters
      * @return Builder<Worker>
      */
-    private function catalogQuery(array $filters): Builder
+    private function catalogQuery(Contractor $contractor, array $filters, ?Site $site): Builder
     {
-        return $this->catalog->query(collect($filters)->only(['trade_id', 'search', 'available'])->all())
+        $team = $this->teamWorkerIds($site);
+        $period = $this->catalogPeriod($contractor, $filters, $site);
+
+        return $this->catalog->query([...collect($filters)->only(['trade_id', 'search'])->all(), 'available' => true])
             ->when($filters['max_rate'] ?? null, fn (Builder $query, int $max) => $query->where('estimated_daily_rate', '<=', $max))
             ->when($filters['city_id'] ?? null, fn (Builder $query, string $city) => $query->whereHas('residenceCommune', fn (Builder $query) => $query->where('city_id', $city)))
+            ->when($team !== [], fn (Builder $query) => $query->whereKeyNot($team))
+            ->when($period, fn (Builder $query, array $period) => $query->whereDoesntHave('assignments', fn (Builder $query) => $query
+                ->whereIn('status', array_map(fn (AssignmentStatus $status) => $status->value, self::LIVE))
+                ->where('planned_start_date', '<=', $period[1]->toDateString())
+                ->where('planned_end_date', '>=', $period[0]->toDateString())))
             ->orderBy('id');
+    }
+
+    /**
+     * Période sur laquelle l’ouvrier doit être libre : celle demandée, sinon ce qu’il reste des dates du chantier.
+     * Même règle que conflict(), qui refuse l’affectation : un ouvrier proposé peut toujours être affecté.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array{0: CarbonImmutable, 1: CarbonImmutable}|null
+     */
+    private function catalogPeriod(Contractor $contractor, array $filters, ?Site $site): ?array
+    {
+        if (isset($filters['start_date'], $filters['end_date'])) {
+            return [CarbonImmutable::parse($filters['start_date']), CarbonImmutable::parse($filters['end_date'])];
+        }
+
+        if (! $site) {
+            return null;
+        }
+
+        [$first, $last] = $this->window($contractor, $site);
+
+        return [$first->max(CarbonImmutable::today()), $last];
     }
 
     /**

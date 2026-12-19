@@ -35,13 +35,13 @@ class TeamController extends Controller
         $perPage = $request->perPage();
 
         if ($perPage === null) {
-            $workers = $this->team->catalog($filters, $site);
+            $workers = $this->team->catalog($contractor, $filters, $site);
 
             return ApiResponse::success($workers->all(), meta: ['count' => $workers->count()]);
         }
 
         $page = $request->page();
-        $result = $this->team->catalogPage($filters, $site, $perPage, $page);
+        $result = $this->team->catalogPage($contractor, $filters, $site, $perPage, $page);
 
         return ApiResponse::success($result['workers']->all(), meta: [
             'count' => $result['workers']->count(),
