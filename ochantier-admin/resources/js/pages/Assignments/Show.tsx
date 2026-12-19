@@ -1,3 +1,4 @@
+import Dialog from '@/components/overlays/Dialog';
 import FormDialog from '@/components/overlays/FormDialog';
 import { RelationTable, stack } from '@/components/promoters/RelationTabs';
 import { StackCell, TextCell } from '@/components/list/Table';
@@ -119,6 +120,22 @@ export default function AssignmentShow({ assignment: a, reasons, can }: Props) {
             />,
         );
 
+    const agreement = (accepted: boolean) =>
+        setDialog(
+            <Dialog
+                title={accepted ? `Enregistrer l’accord de ${a.worker.full_name} ?` : `Enregistrer le refus de ${a.worker.full_name} ?`}
+                body={accepted ? `L’affectation à ${a.site.label} passe à « Confirmée ». L’entrepreneur en est informé.` : `L’affectation à ${a.site.label} passe à « Refusée par l’ouvrier ». L’entrepreneur en est informé et peut affecter un autre ouvrier.`}
+                icon={accepted ? 'how_to_reg' : 'person_off'}
+                tone={accepted ? 'success' : 'danger'}
+                okLabel={accepted ? 'Enregistrer l’accord' : 'Enregistrer le refus'}
+                onClose={close}
+                onSubmit={() => {
+                    close();
+                    router.post(`/affectations/${a.id}/accord`, { decision: accepted ? 'accepter' : 'refuser' }, { preserveScroll: true });
+                }}
+            />,
+        );
+
     const search = a.search;
     const post = (url: string) => router.post(url, {}, { preserveScroll: true });
 
@@ -139,6 +156,12 @@ export default function AssignmentShow({ assignment: a, reasons, can }: Props) {
                     </div>
                     <Button label="Fiche de l’ouvrier" icon="engineering" variant="secondary" onClick={() => router.visit(`/ouvriers/${a.worker.id}`)} />
                     <Button label="Chantier" icon="construction" variant="secondary" onClick={() => router.visit(`/chantiers/${a.site.id}`)} />
+                    {can.update && a.status.value === 'en_attente' && (
+                        <>
+                            <Button label="Refus de l’ouvrier" icon="person_off" variant="secondary" onClick={() => agreement(false)} />
+                            <Button label="Accord de l’ouvrier" icon="how_to_reg" variant="primary" onClick={() => agreement(true)} />
+                        </>
+                    )}
                     {can.update && a.can.declare_unavailability && <Button label="Déclarer une indisponibilité" icon="event_busy" variant="primary" onClick={declare} />}
                 </section>
 

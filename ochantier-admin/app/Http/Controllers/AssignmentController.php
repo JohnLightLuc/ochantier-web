@@ -15,7 +15,7 @@ use Inertia\Response;
 
 /**
  * Affectations : liste et fiche, lues dans l’API (api/v1/admin/assignments), une ligne par ouvrier affecté, et
- * recherche d’un remplaçant depuis la fiche. Le contact et la réponse de l’ouvrier passent par le Matching.
+ * accord de l’ouvrier (affectations directes d’entrepreneur) et recherche d’un remplaçant depuis la fiche. Le contact et la réponse de l’ouvrier passent par le Matching.
  *
  * Les paramètres d’URL de la liste restent en français et sont traduits pour l’API.
  */
@@ -23,9 +23,9 @@ class AssignmentController extends Controller
 {
     private const PER_PAGE = 20;
 
-    public const STATUS_TONES = ['confirmee' => 'b', 'active' => 'g', 'terminee' => 'n', 'remplacee' => 'p', 'annulee' => 'r'];
+    public const STATUS_TONES = ['en_attente' => 'a', 'confirmee' => 'b', 'active' => 'g', 'terminee' => 'n', 'remplacee' => 'p', 'annulee' => 'r', 'refusee' => 'r'];
 
-    public const STATUS_LABELS = ['confirmee' => 'Confirmée', 'active' => 'Active', 'terminee' => 'Terminée', 'remplacee' => 'Remplacée', 'annulee' => 'Annulée'];
+    public const STATUS_LABELS = ['en_attente' => 'En attente d’accord', 'confirmee' => 'Confirmée', 'active' => 'Active', 'terminee' => 'Terminée', 'remplacee' => 'Remplacée', 'annulee' => 'Annulée', 'refusee' => 'Refusée par l’ouvrier'];
 
     private const QUERY = ['q' => 'search', 'statut' => 'status', 'metier' => 'trade_id', 'localisation' => 'commune_id', 'rapide' => 'todo', 'chantier' => 'site_id', 'page' => 'page'];
 
@@ -43,12 +43,14 @@ class AssignmentController extends Controller
         $rows = array_map($this->row(...), $response->json('data'));
         $from = $meta['total'] ? ($meta['current_page'] - 1) * $meta['per_page'] + 1 : 0;
         $option = fn (string $value, string $label): array => compact('value', 'label');
+        // L’API ne filtre pas sur l’accord de l’ouvrier (en attente ou refusé).
+        $statuses = array_diff_key(self::STATUS_LABELS, ['en_attente' => true, 'refusee' => true]);
 
         return Inertia::render('Assignments/Index', [
             'assignments' => ['data' => $rows, 'currentPage' => $meta['current_page'], 'lastPage' => $meta['last_page'], 'total' => $meta['total'], 'from' => $from, 'to' => $from ? $from + count($rows) - 1 : 0],
             'filters' => $filters,
             'filterOptions' => [
-                'statut' => array_map($option, array_keys(self::STATUS_LABELS), self::STATUS_LABELS),
+                'statut' => array_map($option, array_keys($statuses), $statuses),
                 'metier' => array_map(fn (array $t): array => $option($t['id'], $t['label']), $meta['trades']),
                 'localisation' => array_map(fn (array $c): array => $option($c['id'], $c['name']), $meta['communes']),
             ],
@@ -92,6 +94,16 @@ class AssignmentController extends Controller
     public function declareUnavailability(Request $request, string $assignment): RedirectResponse
     {
         return $this->send("assignments/{$assignment}/unavailability", ['reason' => $request->input('reason') ?: null, 'comment' => trim((string) $request->input('comment')) ?: null]);
+    }
+
+    /**
+     * Réponse de l’ouvrier à une affectation directe d’un entrepreneur, recueillie par l’équipe O’CHANTIER.
+     */
+    public function agreement(Request $request, string $assignment): RedirectResponse
+    {
+        $data = $request->validate(['decision' => ['required', 'in:accepter,refuser']], ['decision.required' => 'Indiquez la réponse de l’ouvrier.', 'decision.in' => 'Indiquez la réponse de l’ouvrier.']);
+
+        return $this->send("assignments/{$assignment}/agreement", $data);
     }
 
     public function searchReplacement(string $replacement): RedirectResponse

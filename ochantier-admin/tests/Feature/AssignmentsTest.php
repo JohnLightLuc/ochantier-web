@@ -61,6 +61,29 @@ class AssignmentsTest extends TestCase
         $this->from($page)->post("{$page}/indisponibilite", ['reason' => 'indisponibilite'])->assertSessionHas('inertia.flash_data.toastError', 'Un remplacement de Jean Kouassi est déjà en cours.');
     }
 
+    public function test_the_worker_agreement_reaches_the_api(): void
+    {
+        Http::fake([
+            self::API.'/assignments/'.self::ID.'/agreement' => Http::sequence()
+                ->push(['message' => 'Accord de l’ouvrier enregistré.'])
+                ->push(['message' => 'Refus.', 'errors' => ['assignment' => ['Cette affectation n’attend pas l’accord de l’ouvrier.']]], 422),
+        ]);
+        $page = '/affectations/'.self::ID;
+
+        $this->from($page)->post("{$page}/accord", ['decision' => 'accepter'])->assertRedirect($page)->assertSessionHas('inertia.flash_data.toast', 'Accord de l’ouvrier enregistré.');
+        Http::assertSent(fn (ClientRequest $r) => str_ends_with($r->url(), '/agreement') && $r['decision'] === 'accepter');
+        $this->from($page)->post("{$page}/accord", ['decision' => 'refuser'])->assertSessionHas('inertia.flash_data.toastError', 'Cette affectation n’attend pas l’accord de l’ouvrier.');
+        $this->from($page)->post("{$page}/accord", ['decision' => 'peut-etre'])->assertSessionHasErrors('decision');
+        Http::assertSentCount(2);
+    }
+
+    public function test_a_pending_agreement_is_labelled(): void
+    {
+        Http::fake([self::API.'/assignments*' => Http::response(['data' => [[...$this->row(), 'status' => ['value' => 'en_attente', 'label' => 'En attente d’accord']]], 'meta' => ['current_page' => 1, 'last_page' => 1, 'per_page' => 20, 'total' => 1, 'counts' => ['total' => 1, 'statuses' => ['confirmee' => 0, 'active' => 0, 'terminee' => 0, 'remplacee' => 0, 'annulee' => 0], 'todo' => ['remplacements' => 0, 'demarrage' => 0, 'fin' => 0]], 'trades' => [], 'communes' => [], 'reasons' => []]])]);
+
+        $this->get('/affectations')->assertOk()->assertInertia(fn (Assert $page) => $page->where('assignments.data.0.status.label', 'En attente d’accord')->where('assignments.data.0.status.tone', 'a'));
+    }
+
     public function test_the_replacement_search_reaches_the_api(): void
     {
         Http::fake([
