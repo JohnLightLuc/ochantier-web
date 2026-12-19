@@ -1,6 +1,7 @@
 import ActionStrip from '@/components/list/ActionStrip';
 import { FilterChip, FilterSelect, SearchInput } from '@/components/list/ListToolbar';
 import Pagination from '@/components/list/Pagination';
+import Dialog from '@/components/overlays/Dialog';
 import { LocationCell, RowActions, SortableTh, StackCell, TableFrame, TextCell, tdStyle, thStyle, type SortDirection } from '@/components/list/Table';
 import Button from '@/components/ui/Button';
 import type { Option } from '@/components/ui/Field';
@@ -10,6 +11,7 @@ import StateBlock from '@/components/ui/StateBlock';
 import StatusBadge from '@/components/ui/StatusBadge';
 import { formatDate, formatNumber } from '@/lib/format';
 import { Head, router } from '@inertiajs/react';
+import { useState } from 'react';
 
 type Filters = Partial<Record<'q' | 'statut' | 'metier' | 'localisation' | 'rapide' | 'chantier' | 'tri' | 'sens' | 'page', string>>;
 
@@ -59,6 +61,7 @@ const QUICK_LABELS: Record<string, string> = { remplacements: 'Remplacement en c
 /** Liste des affectations : une ligne par ouvrier affecté à une mission. */
 export default function AssignmentsIndex({ assignments, filters, filterOptions, kpis, todo, can }: Props) {
     const rows = assignments.data;
+    const [decision, setDecision] = useState<{ row: Row; accepted: boolean } | null>(null);
     const apply = (changes: Filters, keepPage = false) => {
         const next: Filters = { ...filters, ...changes, ...(keepPage ? {} : { page: undefined }) };
         router.get('/affectations', Object.fromEntries(Object.entries(next).filter(([, v]) => v)), { preserveState: true, preserveScroll: true, replace: true });
@@ -148,7 +151,17 @@ export default function AssignmentsIndex({ assignments, filters, filterOptions, 
                                             {a.replacement && <StatusBadge label="Remplacement" tone="a" />}
                                         </div>
                                     </td>
-                                    <RowActions actions={[{ icon: 'visibility', label: 'Voir la fiche', onClick: open }]} />
+                                    <RowActions
+                                        actions={[
+                                            ...(can.update && a.status.value === 'en_attente'
+                                                ? [
+                                                      { icon: 'how_to_reg', label: 'Accord de l’ouvrier', onClick: () => setDecision({ row: a, accepted: true }) },
+                                                      { icon: 'person_off', label: 'Refus de l’ouvrier', onClick: () => setDecision({ row: a, accepted: false }) },
+                                                  ]
+                                                : []),
+                                            { icon: 'visibility', label: 'Voir la fiche', onClick: open },
+                                        ]}
+                                    />
                                 </tr>
                             );
                         })}
@@ -169,6 +182,21 @@ export default function AssignmentsIndex({ assignments, filters, filterOptions, 
 
                 <Pagination page={assignments.currentPage} lastPage={assignments.lastPage} from={assignments.from} to={assignments.to} total={assignments.total} onPage={(page) => apply({ page: String(page) }, true)} />
             </section>
+
+            {decision && (
+                <Dialog
+                    title={decision.accepted ? `Enregistrer l’accord de ${decision.row.worker.full_name} ?` : `Enregistrer le refus de ${decision.row.worker.full_name} ?`}
+                    body={decision.accepted ? `L’affectation à ${decision.row.site.label} passe à « Confirmée ». L’entrepreneur en est informé.` : `L’affectation à ${decision.row.site.label} passe à « Refusée par l’ouvrier ». L’entrepreneur en est informé et peut affecter un autre ouvrier.`}
+                    icon={decision.accepted ? 'how_to_reg' : 'person_off'}
+                    tone={decision.accepted ? 'success' : 'danger'}
+                    okLabel={decision.accepted ? 'Enregistrer l’accord' : 'Enregistrer le refus'}
+                    onClose={() => setDecision(null)}
+                    onSubmit={() => {
+                        setDecision(null);
+                        router.post(`/affectations/${decision.row.id}/accord`, { decision: decision.accepted ? 'accepter' : 'refuser' }, { preserveScroll: true });
+                    }}
+                />
+            )}
 
             <ActionStrip
                 title="Suivi des affectations"
