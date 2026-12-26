@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\V1\Admin;
 
+use App\Enums\QuoteRequestTradeStatus;
 use App\Http\Resources\V1\DocumentResource;
 use App\Http\Resources\V1\Resource;
 use App\Models\QuoteBid;
@@ -96,7 +97,7 @@ class QuoteRequestDetailResource extends Resource
                 'status' => $this->status($payment->status),
                 'amount' => (int) $payment->amount,
                 'completed_at' => $payment->completed_at?->toIso8601String(),
-                'covers_trades' => $quoteRequest->trades->count(),
+                'covers_trades' => $quoteRequest->trades->where('status', '!=', QuoteRequestTradeStatus::Refuse)->count(),
             ] : null,
             'versions' => $this->versions->map(fn (QuoteVersion $version) => [
                 'id' => $version->id,

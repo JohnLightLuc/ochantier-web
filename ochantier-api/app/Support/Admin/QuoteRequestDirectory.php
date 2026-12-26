@@ -2,6 +2,7 @@
 
 namespace App\Support\Admin;
 
+use App\Enums\QuoteRequestTradeStatus;
 use App\Models\Admin;
 use App\Models\AuditLog;
 use App\Models\City;
@@ -34,6 +35,7 @@ class QuoteRequestDirectory
         'devis_en_preparation' => 'Devis en préparation',
         'devis_envoye' => 'Devis envoyé',
         'devis_recu' => 'Devis reçu',
+        'refuse' => 'Refusé',
         'expiree' => 'Expirée',
         'annulee' => 'Annulée',
     ];
@@ -43,6 +45,7 @@ class QuoteRequestDirectory
      * de l’application (statusSql()).
      */
     private const STATUS_SQL = "CASE WHEN qr.status = 'annule' THEN 'annulee'"
+        ." WHEN quote_request_trades.status = 'refuse' THEN 'refuse'"
         ." WHEN quote_request_trades.status = 'recherche' AND qr.response_deadline < :now THEN 'expiree'"
         ." WHEN quote_request_trades.status = 'recherche' THEN 'ouverte'"
         ." WHEN sb.visit_confirmation = 'contestee' THEN 'visite_contestee'"
@@ -170,7 +173,9 @@ class QuoteRequestDirectory
 
         $events = collect([
             $event('publiee', 'promoteur', $promoter, 'a publié la demande de devis', $request->reference, $request->submitted_at),
-            $event('commandee', 'promoteur', $promoter, 'a payé la commande des devis', $request->total_amount ? number_format($request->total_amount, 0, ',', ' ').' FCFA' : null, $request->ordered_at),
+            $line->status === QuoteRequestTradeStatus::Refuse
+                ? $event('refusee', 'promoteur', $promoter, 'a refusé ce corps de métier', 'Lors de la commande des devis', $request->ordered_at)
+                : $event('commandee', 'promoteur', $promoter, 'a payé la commande des devis', $request->total_amount ? number_format($request->total_amount, 0, ',', ' ').' FCFA' : null, $request->ordered_at),
             $cancelledByAdmin ? null : $event('annulee', 'promoteur', $promoter, 'a annulé la demande', null, $request->cancelled_at),
             $selected ? $event('report', 'professionnel', $selected->contractor?->name ?? 'Le professionnel', 'a proposé un report de la visite', $selected->reschedule_reason, $selected->reschedule_requested_at) : null,
             $selected ? $event('visite', 'professionnel', $selected->contractor?->name ?? 'Le professionnel', 'a réalisé la visite', null, $selected->visited_at) : null,

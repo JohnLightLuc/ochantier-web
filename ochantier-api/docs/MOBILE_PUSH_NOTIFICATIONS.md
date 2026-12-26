@@ -177,7 +177,7 @@ notifications.
 | `opportunity.quote` | Nouvelle demande de devis · `<métier>` | `quote_opportunity` | Voir la demande | opportunites | — |
 | `opportunity.offer` | Nouvelle offre contractuelle · Rappel · offre contractuelle | `offer_opportunity` | Voir l’offre | opportunites | — |
 | `proposal.ordered` | Proposition acceptée · mission confirmée | `quote_proposal` | Voir la mission | — | oui |
-| `proposal.not_retained` | Demande de devis annulée | `quote_proposal` | Voir la proposition | — | — |
+| `proposal.not_retained` | Proposition non retenue · Demande de devis annulée | `quote_proposal` | Voir la proposition | — | — |
 | `visit.reschedule_accepted` | Report validé | `quote_proposal` | Voir la mission | — | oui |
 | `visit.reschedule_refused` | Report refusé | `quote_proposal` | Voir la mission | — | oui |
 | `visit.confirmed` | Visite confirmée | `quote_proposal` | Voir la mission | — | — |

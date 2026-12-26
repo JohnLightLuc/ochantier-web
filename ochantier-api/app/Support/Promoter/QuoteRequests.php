@@ -39,12 +39,12 @@ use Illuminate\Validation\ValidationException;
  * « Rechercher un technicien » crée la demande (un corps de métier par ligne), passe le chantier au statut « devis »
  * et prévient les entrepreneurs du métier et de la ville. Chacun peut envoyer une proposition (frais de visite ou
  * d’étude, plus les frais de service O’CHANTIER, date et créneau de visite) jusqu’à la date limite : le promoteur
- * voit les BEST_BIDS meilleures par métier (note décroissante, puis prix croissant), en choisit une par métier et
- * paie la « Commande des devis » en une fois.
+ * voit les BEST_BIDS meilleures par métier (note décroissante, puis prix croissant), en choisit une par métier ou
+ * refuse le métier, et paie la « Commande des devis » en une fois. Le refus d’un métier est définitif pour la demande.
  *
  * Chaque proposition commandée devient une mission de visite ; l’entrepreneur peut proposer un report, que le
  * promoteur accepte ou refuse. Après la visite, il rédige le devis : chaque version envoyée est ajoutée aux
- * documents du chantier (PDF) et le promoteur en accuse réception. Quand chaque métier a reçu son devis, le chantier
+ * documents du chantier (PDF) et le promoteur en accuse réception. Quand chaque métier commandé a reçu son devis, le chantier
  * revient au brouillon avec « Oui » répondu à « Avez-vous un devis ? » : il reste à définir l’offre financière.
  */
 class QuoteRequests
@@ -229,19 +229,27 @@ class QuoteRequests
         $distance = DB::scalar('SELECT ST_Distance(c.location, s.location) / 1000 FROM contractors c, sites s WHERE c.id = ? AND s.id = ?', [$contractor->getKey(), $line->quoteRequest->site_id]);
         $prices = $this->prices($fee);
 
-        $bid = $line->bids()->create([
-            'contractor_id' => $contractor->getKey(),
-            'amount' => $prices['total'],
-            'fee_amount' => $prices['fee'],
-            'service_fee_percent' => $prices['service_fee_percent'],
-            'service_fee_amount' => $prices['service_fee'],
-            'visit_date' => $visitDate->toDateString(),
-            'visit_slot' => $slot,
-            'visit_duration' => $duration,
-            'comment' => $comment,
-            'distance_km' => $distance !== null ? round((float) $distance, 1) : null,
-            'status' => QuoteBidStatus::Proposee,
-        ]);
+        $bid = DB::transaction(function () use ($line, $contractor, $prices, $visitDate, $slot, $duration, $comment, $distance): QuoteBid {
+            // La commande verrouille la demande (voir order()) : une offre envoyée au même moment passe avant elle, ou
+            // est refusée, mais n’arrive jamais sur un métier déjà commandé ou refusé.
+            if (QuoteRequest::query()->sharedLock()->findOrFail($line->quote_request_id)->status !== QuoteRequestStatus::Recherche) {
+                throw ValidationException::withMessages(['quote_request' => 'Ce corps de métier n’attend plus de proposition.']);
+            }
+
+            return $line->bids()->create([
+                'contractor_id' => $contractor->getKey(),
+                'amount' => $prices['total'],
+                'fee_amount' => $prices['fee'],
+                'service_fee_percent' => $prices['service_fee_percent'],
+                'service_fee_amount' => $prices['service_fee'],
+                'visit_date' => $visitDate->toDateString(),
+                'visit_slot' => $slot,
+                'visit_duration' => $duration,
+                'comment' => $comment,
+                'distance_km' => $distance !== null ? round((float) $distance, 1) : null,
+                'status' => QuoteBidStatus::Proposee,
+            ]);
+        });
 
         DB::afterCommit(fn () => $this->notifyOffersReceived($line->quoteRequest));
 
@@ -250,11 +258,11 @@ class QuoteRequests
 
     /**
      * « Offres de devis reçues » : prévient le promoteur, une seule fois par demande, dès que chaque corps de métier
-     * a au moins une offre (il peut alors choisir une offre par métier et commander les devis).
+     * a au moins une offre. Il peut commander avant, en refusant les métiers encore sans offre (voir action()).
      */
     private function notifyOffersReceived(QuoteRequest $request): void
     {
-        if ($request->status !== QuoteRequestStatus::Recherche || ($this->action($request)['value'] ?? null) !== 'choisir_devis') {
+        if ($request->status !== QuoteRequestStatus::Recherche || ! $this->everyTradeHasOffer($request)) {
             return;
         }
 
@@ -286,12 +294,14 @@ class QuoteRequests
     }
 
     /**
-     * Ce que règle la « Commande des devis » : une offre choisie parmi les meilleures de chaque corps de métier.
+     * Ce que règle la « Commande des devis » : chaque corps de métier est choisi (une offre parmi les meilleures) ou
+     * refusé, et au moins un est choisi. Seules les offres choisies sont payées.
      *
      * @param  list<string>  $bidIds
-     * @return array{kind: string, label: string, amount: int, site: Site, proposal: null, schedules: Collection<int, never>, lines: list<array{label: string, amount: int}>, done_text: string, quote_request: QuoteRequest, bids: Collection<int, QuoteBid>}
+     * @param  list<string>  $refusedTradeIds  Lignes de la demande (quote_request_trades) auxquelles le promoteur renonce.
+     * @return array{kind: string, label: string, amount: int, site: Site, proposal: null, schedules: Collection<int, never>, lines: list<array{label: string, amount: int}>, done_text: string, quote_request: QuoteRequest, bids: Collection<int, QuoteBid>, refused_trades: Collection<int, QuoteRequestTrade>}
      */
-    public function payable(User $user, array $bidIds): array
+    public function payable(User $user, array $bidIds, array $refusedTradeIds = []): array
     {
         /** @var Collection<int, QuoteBid> $bids */
         $bids = QuoteBid::query()->with(['quoteRequestTrade.quoteRequest.site', 'quoteRequestTrade.trade'])->whereKey($bidIds)->get();
@@ -307,12 +317,27 @@ class QuoteRequests
         }
 
         $lines = $request->trades()->with('trade')->get();
+        $refused = $lines->whereIn('id', array_map(strtolower(...), $refusedTradeIds))->values();
+
+        if ($refused->count() !== count($refusedTradeIds)) {
+            throw ValidationException::withMessages(['refused_trade_ids' => 'Un corps de métier refusé ne fait pas partie de cette demande.']);
+        }
 
         foreach ($lines as $line) {
             $chosen = $bids->where('quote_request_trade_id', $line->getKey());
 
+            if ($refused->contains('id', $line->getKey())) {
+                if ($chosen->isNotEmpty()) {
+                    throw ValidationException::withMessages(['refused_trade_ids' => '« '.$line->trade->label.' » ne peut pas être à la fois choisi et refusé.']);
+                }
+
+                continue;
+            }
+
             if ($chosen->count() !== 1) {
-                throw ValidationException::withMessages(['quote_bid_ids' => 'Choisissez une offre pour « '.$line->trade->label.' ».']);
+                throw ValidationException::withMessages(['quote_bid_ids' => $chosen->isEmpty() && $refused->isNotEmpty()
+                    ? 'Choisissez une offre ou refusez « '.$line->trade->label.' ».'
+                    : 'Choisissez une offre pour « '.$line->trade->label.' ».']);
             }
 
             if (! $this->bestBids($line)->contains('id', $chosen->first()->getKey())) {
@@ -321,7 +346,7 @@ class QuoteRequests
         }
 
         $site = $request->site;
-        $count = $lines->count();
+        $count = $bids->count();
 
         return [
             'kind' => 'commande_devis',
@@ -336,16 +361,18 @@ class QuoteRequests
             'done_text' => 'Vos devis sont commandés. Chaque devis sera ajouté au chantier dès sa réalisation.',
             'quote_request' => $request,
             'bids' => $bids,
+            'refused_trades' => $refused,
         ];
     }
 
     /**
      * Paiement réussi : les offres choisies sont commandées (mission de visite planifiée), les autres ne sont pas
-     * retenues. Les entrepreneurs en sont prévenus.
+     * retenues. Les métiers refusés sont clos avec leurs offres. Les entrepreneurs en sont prévenus.
      *
      * @param  Collection<int, QuoteBid>  $bids
+     * @param  Collection<int, QuoteRequestTrade>  $refusedTrades
      */
-    public function order(QuoteRequest $request, Collection $bids, PaymentTransaction $transaction, User $author): void
+    public function order(QuoteRequest $request, Collection $bids, Collection $refusedTrades, PaymentTransaction $transaction, User $author): void
     {
         $request = QuoteRequest::query()->lockForUpdate()->findOrFail($request->getKey());
 
@@ -354,8 +381,18 @@ class QuoteRequests
         }
 
         $notRetained = collect();
+        $renounced = collect();
 
         foreach ($request->trades as $line) {
+            if ($refusedTrades->contains('id', $line->getKey())) {
+                $pending = $line->bids()->where('status', QuoteBidStatus::Proposee->value);
+                $renounced = $renounced->concat($pending->get());
+                $pending->update(['status' => QuoteBidStatus::NonRetenue->value]);
+                $line->update(['status' => QuoteRequestTradeStatus::Refuse]);
+
+                continue;
+            }
+
             $chosen = $bids->firstWhere('quote_request_trade_id', $line->getKey());
             $others = $line->bids()->whereKeyNot($chosen->getKey())->where('status', QuoteBidStatus::Proposee->value);
             $notRetained = $notRetained->concat($others->get());
@@ -371,7 +408,7 @@ class QuoteRequests
             'ordered_at' => now(),
         ]);
 
-        DB::afterCommit(function () use ($bids, $notRetained, $request): void {
+        DB::afterCommit(function () use ($bids, $notRetained, $renounced, $request): void {
             $notifier = app(ContractorNotifier::class);
             $title = $request->site->label;
 
@@ -381,6 +418,10 @@ class QuoteRequests
 
             foreach ($notRetained as $bid) {
                 $notifier->proposalEvent($bid, 'proposal.not_retained', 'Proposition non retenue', $title.' : le promoteur a retenu une autre proposition.');
+            }
+
+            foreach ($renounced as $bid) {
+                $notifier->proposalEvent($bid, 'proposal.not_retained', 'Proposition non retenue', $title.' : le promoteur a renoncé au devis « '.$bid->quoteRequestTrade->trade->label.' ».');
             }
         });
     }
@@ -676,7 +717,7 @@ class QuoteRequests
 
     /**
      * Envoie la version signée : PDF ajouté aux documents du chantier, devis du corps de métier mis à jour, promoteur
-     * prévenu. Le premier devis de chaque métier fait avancer la demande.
+     * prévenu. Le premier devis de chaque métier fait avancer la demande ; les métiers refusés n’en attendent pas.
      */
     public function sendVersion(QuoteVersion $version, Model $author): QuoteVersion
     {
@@ -731,7 +772,7 @@ class QuoteRequests
                 'completed_at' => $line->completed_at ?? now(),
             ])->save();
 
-            if ($first && ! $request->trades()->where('status', '!=', QuoteRequestTradeStatus::Realise->value)->exists()) {
+            if ($first && ! $request->trades()->whereNotIn('status', [QuoteRequestTradeStatus::Realise->value, QuoteRequestTradeStatus::Refuse->value])->exists()) {
                 $request->update(['status' => QuoteRequestStatus::Recu, 'received_at' => now()]);
                 $draft = $site->offer_draft ?? [];
                 $draft['type'] = OfferDraft::CONTRACT;
@@ -765,7 +806,7 @@ class QuoteRequests
      */
     private function notifyAllReceived(QuoteRequest $request, Site $site): void
     {
-        $lines = $request->trades()->get();
+        $lines = $request->trades()->where('status', QuoteRequestTradeStatus::Realise->value)->get();
         $total = $this->money((int) $lines->sum('quote_total_amount'));
         $count = $lines->count();
 
@@ -814,48 +855,54 @@ class QuoteRequests
     }
 
     /**
-     * Action de la carte du chantier : « Choisir les offres de devis » dès que chaque corps de métier a reçu une
-     * offre, « Définir l’offre financière » une fois les devis reçus.
+     * Action de la carte du chantier : « Choisir les offres de devis » dès qu’un corps de métier a reçu une offre (les
+     * autres peuvent être refusés), « Définir l’offre financière » une fois les devis reçus.
      *
      * @return array{value: string, label: string}|null
      */
     public function action(QuoteRequest $request, ?Site $site = null): ?array
     {
         return match (true) {
-            $request->status === QuoteRequestStatus::Recherche && $this->everyTradeHasOffer($request) => ['value' => 'choisir_devis', 'label' => 'Choisir les offres de devis'],
+            $request->status === QuoteRequestStatus::Recherche && $this->someTradeHasOffer($request) => ['value' => 'choisir_devis', 'label' => 'Choisir les offres de devis'],
             $request->status === QuoteRequestStatus::Recu && ($site ?? $request->site)->status === SiteStatus::Brouillon => ['value' => 'definir_offre', 'label' => 'Définir l’offre financière'],
             default => null,
         };
     }
 
     /**
-     * Chaque corps de métier de la demande a au moins une offre de devis en attente. Pour une liste de chantiers, les
+     * Au moins un corps de métier de la demande a une offre de devis en attente. Pour une liste de chantiers, les
      * métiers sont chargés d’avance avec has_proposed_bid (voir SiteController::listRelations()).
+     */
+    private function someTradeHasOffer(QuoteRequest $request): bool
+    {
+        if ($request->relationLoaded('trades') && $request->trades->every(fn (QuoteRequestTrade $trade) => array_key_exists('has_proposed_bid', $trade->getAttributes()))) {
+            return $request->trades->contains(fn (QuoteRequestTrade $trade) => (bool) $trade->has_proposed_bid);
+        }
+
+        return $request->trades()->whereHas('bids', fn ($query) => $query->where('status', QuoteBidStatus::Proposee->value))->exists();
+    }
+
+    /**
+     * Chaque corps de métier de la demande a au moins une offre de devis en attente.
      */
     private function everyTradeHasOffer(QuoteRequest $request): bool
     {
-        if ($request->relationLoaded('trades') && $request->trades->every(fn (QuoteRequestTrade $trade) => array_key_exists('has_proposed_bid', $trade->getAttributes()))) {
-            return $request->trades->every(fn (QuoteRequestTrade $trade) => (bool) $trade->has_proposed_bid);
-        }
-
         return $request->trades()->whereDoesntHave('bids', fn ($query) => $query->where('status', QuoteBidStatus::Proposee->value))->doesntExist();
     }
 
     /**
-     * Pourquoi la commande des devis n’est pas encore possible : les corps de métier encore sans offre. Null si la
-     * demande n’est plus en recherche ou si chaque métier a une offre à choisir.
+     * Pourquoi la commande des devis n’est pas encore possible : aucun corps de métier n’a d’offre. Null si la demande
+     * n’est plus en recherche ou si au moins un métier a une offre à choisir (les autres peuvent être refusés).
      *
      * @param  Collection<int, array<string, mixed>>  $trades
      */
     private function orderBlockedReason(bool $searching, Collection $trades): ?string
     {
-        $waiting = $trades->reject(fn (array $line) => $line['orderable'])->map(fn (array $line) => '« '.$line['trade']['label'].' »')->values();
-
-        if (! $searching || $waiting->isEmpty()) {
+        if (! $searching || $trades->contains(fn (array $line) => $line['orderable'])) {
             return null;
         }
 
-        return 'En attente d’une offre pour '.$waiting->join(', ', ' et ').'.';
+        return 'En attente d’une offre pour '.$trades->map(fn (array $line) => '« '.$line['trade']['label'].' »')->join(', ', ' et ').'.';
     }
 
     /**
@@ -878,6 +925,7 @@ class QuoteRequests
                 'status' => ['value' => $line->status->value, 'label' => $line->status->label()],
                 'offers' => $bids->values()->map(fn (QuoteBid $bid, int $rank) => [...$this->bid($bid, $line), 'is_best' => $rank === 0])->all(),
                 'orderable' => $searching && $bids->isNotEmpty(),
+                'refusable' => $searching,
                 'selected' => $line->selectedBid ? $this->bid($line->selectedBid, $line) : null,
                 'visit' => $line->selectedBid ? $this->visit($line->selectedBid) : null,
                 'versions' => $line->versions->where('status', '!=', QuoteVersionStatus::Brouillon)->sortBy('version')->map(fn (QuoteVersion $version) => $this->version($version))->values()->all(),
@@ -892,7 +940,8 @@ class QuoteRequests
             'notes' => $request->notes,
             'trades' => $trades->all(),
             'offers_count' => $trades->sum(fn (array $line) => count($line['offers'])),
-            'ready_to_order' => $searching && $trades->every(fn (array $line) => $line['orderable']),
+            'refused_trades_count' => $lines->where('status', QuoteRequestTradeStatus::Refuse)->count(),
+            'ready_to_order' => $trades->contains(fn (array $line) => $line['orderable']),
             'order_blocked_reason' => $this->orderBlockedReason($searching, $trades),
             'total_amount' => $request->total_amount,
             'quotes_total_amount' => $request->status === QuoteRequestStatus::Recu ? (int) $lines->sum('quote_total_amount') : null,

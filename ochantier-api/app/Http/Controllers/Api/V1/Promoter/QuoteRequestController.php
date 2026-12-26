@@ -14,8 +14,9 @@ use Illuminate\Validation\Rule;
 
 /**
  * Demande de devis d’un chantier (« Offres de devis », « Devis commandé », « Devis reçu ») : la commande se paie
- * avec POST payments et quote_bid_ids (une offre par corps de métier). Ensuite, le promoteur accepte ou refuse les
- * reports de visite proposés par les entrepreneurs, et accuse réception des devis.
+ * avec POST payments : quote_bid_ids (une offre par corps de métier commandé) et refused_trade_ids (métiers refusés).
+ * Ensuite, le promoteur accepte ou refuse les reports de visite proposés par les entrepreneurs, et accuse réception
+ * des devis.
  */
 class QuoteRequestController extends Controller
 {

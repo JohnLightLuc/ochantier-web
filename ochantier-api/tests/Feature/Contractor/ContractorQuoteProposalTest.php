@@ -12,6 +12,7 @@ use App\Models\Contractor;
 use App\Models\Notification;
 use App\Models\QuoteBid;
 use App\Models\QuoteRequest;
+use App\Models\QuoteRequestTrade;
 use App\Models\QuoteVersion;
 use App\Models\Site;
 use App\Models\User;
@@ -374,6 +375,49 @@ class ContractorQuoteProposalTest extends ContractorMarketTestCase
         $this->getJson('/api/v1/contractor/quote-proposals?tab=refusees')->assertJsonCount(1, 'data');
     }
 
+    public function test_a_refused_trade_closes_its_proposals_with_its_own_message(): void
+    {
+        $site = $this->quoteRequest('Villa Riviera', 'Cocody', ['electricien', 'plombier']);
+        $line = $this->line($site, 'electricien');
+        $proposal = $this->asContractor()->propose($line->id)->json('data.id');
+        $plumber = $this->contractorAccount('Plomberie Ivoire', 'plombier', 'Abidjan');
+        $chosen = app(QuoteRequests::class)->addBid($this->line($site, 'plombier'), $plumber, 20000, CarbonImmutable::today()->addDays(2), '08:00 – 10:00');
+        $withdrawn = $this->otherProposalOn($line, 30000);
+        app(QuoteRequests::class)->withdraw($withdrawn);
+
+        $this->asPromoter()->postJson('/api/v1/promoter/payments', ['quote_bid_ids' => [$chosen->id], 'refused_trade_ids' => [$line->id], 'operator_code' => 'orange_money', 'dial_code' => '225', 'phone_number' => '0712349999'])->assertCreated();
+
+        $notification = Notification::query()->where('recipient_id', $this->user->id)->where('event_code', 'proposal.not_retained')->sole();
+        $this->assertSame('Proposition non retenue', $notification->title);
+        $this->assertSame('Villa Riviera : le promoteur a renoncé au devis « '.$line->trade->label.' ».', $notification->body);
+        $this->assertEquals(['type' => 'quote_proposal', 'id' => $proposal], $notification->data['target']);
+        $this->assertFalse(Notification::query()->where('recipient_id', $withdrawn->contractor->user_id)->where('event_code', 'proposal.not_retained')->exists());
+        $this->assertSame(QuoteBidStatus::Retiree, $withdrawn->refresh()->status);
+
+        $this->asContractor()->getJson("/api/v1/contractor/quote-proposals/{$proposal}")
+            ->assertJsonPath('data.status', ['value' => 'non_retenue', 'label' => 'Non retenue'])
+            ->assertJsonPath('data.notice', 'Le promoteur a renoncé à ce devis. Cette fiche reste consultable.')
+            ->assertJsonPath('data.actions.withdraw', false);
+        $this->getJson('/api/v1/contractor/quote-proposals?tab=refusees')->assertJsonPath('data.0.id', $proposal);
+        $this->postJson("/api/v1/contractor/quote-proposals/{$proposal}/withdraw")
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.proposal.0', 'Seule une proposition en attente peut être retirée.');
+        $this->getJson('/api/v1/contractor/opportunities')->assertJsonCount(0, 'data');
+    }
+
+    public function test_nobody_can_propose_on_a_refused_trade(): void
+    {
+        $site = $this->quoteRequest('Villa Riviera', 'Cocody', ['electricien', 'plombier']);
+        $line = $this->line($site, 'electricien');
+        $chosen = app(QuoteRequests::class)->addBid($this->line($site, 'plombier'), $this->contractorAccount('Plomberie Ivoire', 'plombier', 'Abidjan'), 20000, CarbonImmutable::today()->addDays(2), '08:00 – 10:00');
+        $this->asPromoter()->postJson('/api/v1/promoter/payments', ['quote_bid_ids' => [$chosen->id], 'refused_trade_ids' => [$line->id], 'operator_code' => 'orange_money', 'dial_code' => '225', 'phone_number' => '0712349999'])->assertCreated();
+
+        $this->asContractor()->propose($line->id)
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.proposal.0', 'Cette opportunité n’attend plus de réponse.');
+        $this->assertSame(0, $line->bids()->count());
+    }
+
     public function test_eligible_contractors_are_told_about_new_opportunities(): void
     {
         $plumber = $this->contractorAccount('Plomberie Akwaba', 'plombier', 'Abidjan');
@@ -409,9 +453,12 @@ class ContractorQuoteProposalTest extends ContractorMarketTestCase
      */
     private function otherProposal(string $lineId, int $fee): QuoteBid
     {
-        $contractor = $this->contractorAccount('Ivoire Élec', 'electricien', 'Abidjan');
+        return $this->otherProposalOn($this->line(['id' => QuoteRequest::query()->sole()->site_id], 'electricien'), $fee);
+    }
 
-        return app(QuoteRequests::class)->addBid($this->line(['id' => QuoteRequest::query()->sole()->site_id], 'electricien'), $contractor, $fee, CarbonImmutable::today()->addDays(2), '08:00 – 10:00');
+    private function otherProposalOn(QuoteRequestTrade $line, int $fee): QuoteBid
+    {
+        return app(QuoteRequests::class)->addBid($line, $this->contractorAccount('Ivoire Élec', 'electricien', 'Abidjan'), $fee, CarbonImmutable::today()->addDays(2), '08:00 – 10:00');
     }
 
     private function contractorAccount(string $name, string $trade, string $city): Contractor

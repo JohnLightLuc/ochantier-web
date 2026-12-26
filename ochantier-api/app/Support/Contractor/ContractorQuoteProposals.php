@@ -4,6 +4,7 @@ namespace App\Support\Contractor;
 
 use App\Enums\QuoteBidStatus;
 use App\Enums\QuoteRequestStatus;
+use App\Enums\QuoteRequestTradeStatus;
 use App\Enums\QuoteUnit;
 use App\Enums\QuoteVersionStatus;
 use App\Enums\QuoteVisitConfirmation;
@@ -193,6 +194,7 @@ class ContractorQuoteProposals
             'versions' => $versions->map(fn (QuoteVersion $version) => $this->quotes->version($version))->all(),
             'notice' => match (true) {
                 $bid->status === QuoteBidStatus::NonRetenue && $request->status === QuoteRequestStatus::Annule => 'Le promoteur a annulé sa demande de devis. Cette fiche reste consultable.',
+                $bid->status === QuoteBidStatus::NonRetenue && $line->status === QuoteRequestTradeStatus::Refuse => 'Le promoteur a renoncé à ce devis. Cette fiche reste consultable.',
                 $bid->status === QuoteBidStatus::NonRetenue => 'Le promoteur a retenu une autre proposition. Cette fiche reste consultable.',
                 $bid->status === QuoteBidStatus::Retiree => 'Vous avez retiré cette proposition : vous ne pouvez plus répondre à cette demande. Elle reste consultable.',
                 $bid->status === QuoteBidStatus::Proposee => 'Le promoteur compare les meilleures propositions de chaque métier. La mission démarre après le paiement de sa commande.',
