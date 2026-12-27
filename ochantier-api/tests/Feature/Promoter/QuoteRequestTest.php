@@ -7,6 +7,8 @@ use App\Enums\ContractorStatus;
 use App\Enums\ContractorVerificationStatus;
 use App\Enums\PaymentTransactionPurpose;
 use App\Enums\QuoteBidStatus;
+use App\Enums\QuoteRequestStatus;
+use App\Enums\QuoteRequestTradeStatus;
 use App\Enums\SiteStatus;
 use App\Models\City;
 use App\Models\Contractor;
@@ -26,6 +28,7 @@ use Database\Seeders\CommercialOfferSeeder;
 use Database\Seeders\PlatformRulesSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 class QuoteRequestTest extends PromoterTestCase
 {
@@ -154,8 +157,8 @@ class QuoteRequestTest extends PromoterTestCase
         $this->bid($this->line($site, 'macon'), 'Koné Bâtiment', 20000, 4.5);
         $this->assertFalse($received()->exists());
         $quote = $this->getJson("/api/v1/promoter/sites/{$site['id']}/quote-request")
-            ->assertJsonPath('data.ready_to_order', false)
-            ->assertJsonPath('data.order_blocked_reason', 'En attente d’une offre pour « '.$peintre.' ».')
+            ->assertJsonPath('data.ready_to_order', true)
+            ->assertJsonPath('data.order_blocked_reason', null)
             ->json('data');
         $this->assertSame(['macon' => true, 'peintre' => false], $orderable($quote));
 
@@ -171,6 +174,188 @@ class QuoteRequestTest extends PromoterTestCase
             ->assertJsonPath('data.order_blocked_reason', null)
             ->assertJsonPath('data.trades.0.orderable', true)
             ->assertJsonPath('data.trades.1.orderable', true);
+    }
+
+    public function test_the_promoter_orders_some_trades_and_refuses_the_others(): void
+    {
+        $site = $this->quoteRequest(['macon', 'plombier', 'peintre']);
+        $mason = $this->bid($this->line($site, 'macon'), 'Kouamé Koffi', 25000, 4.9);
+        $plumber = $this->bid($this->line($site, 'plombier'), 'Awa Traoré', 20000, 4.5);
+        $painter = $this->bid($this->line($site, 'peintre'), 'Déco Plus', 15000, 4.2);
+        $refused = $this->line($site, 'peintre');
+
+        $this->getJson("/api/v1/promoter/sites/{$site['id']}/quote-request")
+            ->assertJsonPath('data.trades.*.refusable', [true, true, true])
+            ->assertJsonPath('data.refused_trades_count', 0);
+
+        $this->postJson('/api/v1/promoter/payments/quote', ['quote_bid_ids' => [$mason->id, $plumber->id], 'refused_trade_ids' => [$refused->id], 'operator_code' => 'orange_money'])
+            ->assertOk()
+            ->assertJsonPath('data.label', 'Commande des devis · 2 métiers')
+            ->assertJsonPath('data.amount', 49500)
+            ->assertJsonPath('data.lines.*.label', ['Devis maçon', 'Devis plombier', 'Frais opérateur Orange Money 1,5 %']);
+        $this->assertSame(QuoteRequestTradeStatus::Recherche, $refused->refresh()->status);
+
+        $this->postJson('/api/v1/promoter/payments', $this->payment([$mason->id, $plumber->id], [$refused->id]), ['Idempotency-Key' => 'devis-partiel'])
+            ->assertCreated()
+            ->assertJsonPath('data.status.value', 'reussie')
+            ->assertJsonPath('data.amount', 49500);
+
+        $this->assertSame(QuoteRequestTradeStatus::Refuse, $refused->refresh()->status);
+        $this->assertNull($refused->selected_bid_id);
+        $this->assertSame(QuoteBidStatus::NonRetenue, $painter->refresh()->status);
+        $this->assertSame(QuoteBidStatus::Choisie, $mason->refresh()->status);
+        $quote = $this->getJson("/api/v1/promoter/sites/{$site['id']}/quote-request")
+            ->assertJsonPath('data.status.value', 'commande')
+            ->assertJsonPath('data.total_amount', 49500)
+            ->assertJsonPath('data.refused_trades_count', 1)
+            ->assertJsonPath('data.trades.*.refusable', [false, false, false])
+            ->json('data');
+        $line = collect($quote['trades'])->firstWhere('id', $refused->id);
+        $this->assertSame(['value' => 'refuse', 'label' => 'Refusé'], $line['status']);
+        $this->assertSame([[], null, null, null], [$line['offers'], $line['selected'], $line['visit'], $line['quote']]);
+
+        // Le simulateur ne propose plus rien sur le métier refusé et ne réalise que les devis commandés.
+        $this->assertSame(0, app(QuoteSimulator::class)->bid(QuoteRequest::query()->sole()));
+        $this->assertSame(2, app(QuoteSimulator::class)->complete(QuoteRequest::query()->sole()));
+
+        $this->assertSame(QuoteRequestTradeStatus::Refuse, $refused->refresh()->status);
+        $this->getJson("/api/v1/promoter/sites/{$site['id']}")
+            ->assertJsonPath('data.status.value', 'brouillon')
+            ->assertJsonPath('data.display_status.value', 'devis_recu')
+            ->assertJsonPath('data.quote_request.status.value', 'recu')
+            ->assertJsonPath('data.quote_request.quotes_total_amount', (int) QuoteRequestTrade::query()->where('status', QuoteRequestTradeStatus::Realise->value)->sum('quote_total_amount'))
+            ->assertJsonCount(3, 'data.offer.draft.quote_request.trades');
+        $this->getJson('/api/v1/promoter/sites?filter=recherche')->assertJsonPath('data.0.quote_request.action.value', 'definir_offre');
+        $received = Notification::query()->where('recipient_id', $this->promoter->id)->where('event_code', 'quote.all_received')->where('channel', 'in_app')->sole();
+        $this->assertStringStartsWith('Les 2 devis sont disponibles', $received->body);
+    }
+
+    public function test_a_trade_without_any_offer_can_be_refused(): void
+    {
+        $site = $this->quoteRequest(['macon', 'peintre']);
+        $this->getJson('/api/v1/promoter/sites')->assertJsonPath('data.0.quote_request.action', null);
+
+        $mason = $this->bid($this->line($site, 'macon'), 'Koné Bâtiment', 20000, 4.5);
+        $refused = $this->line($site, 'peintre');
+
+        $this->getJson("/api/v1/promoter/sites/{$site['id']}/quote-request")
+            ->assertJsonPath('data.ready_to_order', true)
+            ->assertJsonPath('data.order_blocked_reason', null);
+        $this->getJson('/api/v1/promoter/sites')->assertJsonPath('data.0.quote_request.action.value', 'choisir_devis');
+
+        $this->postJson('/api/v1/promoter/payments', $this->payment([$mason->id], [$refused->id]))->assertCreated()->assertJsonPath('data.amount', 22000);
+
+        $this->assertSame(QuoteRequestTradeStatus::Refuse, $refused->refresh()->status);
+        $this->assertSame(QuoteRequestStatus::Commande, QuoteRequest::query()->sole()->status);
+    }
+
+    public function test_every_trade_needs_one_decision_and_at_least_one_is_ordered(): void
+    {
+        $site = $this->quoteRequest(['macon', 'plombier', 'peintre']);
+        $mason = $this->bid($this->line($site, 'macon'), 'Kouamé Koffi', 25000, 4.9);
+        $otherMason = $this->bid($this->line($site, 'macon'), 'Yao Koffi', 15000, 4.8);
+        [$macon, $plombier, $peintre] = [$this->line($site, 'macon')->id, $this->line($site, 'plombier')->id, $this->line($site, 'peintre')->id];
+        $foreign = $this->line($this->quoteRequest(['soudeur']), 'soudeur')->id;
+
+        foreach (['/api/v1/promoter/payments/quote', '/api/v1/promoter/payments'] as $url) {
+            $this->postJson($url, $this->payment([$mason->id], [$peintre]))
+                ->assertJsonValidationErrors(['quote_bid_ids' => 'Choisissez une offre ou refusez « Plombier ».']);
+            $this->postJson($url, $this->payment([$mason->id, $otherMason->id], [$plombier, $peintre]))
+                ->assertJsonValidationErrors(['quote_bid_ids' => 'Choisissez une offre pour « Maçon ».']);
+            $this->postJson($url, $this->payment([$mason->id], [$macon, $plombier, $peintre]))
+                ->assertJsonValidationErrors(['refused_trade_ids' => '« Maçon » ne peut pas être à la fois choisi et refusé.']);
+            $this->postJson($url, $this->payment([$mason->id], [$plombier, $peintre, $foreign]))
+                ->assertJsonValidationErrors(['refused_trade_ids' => 'Un corps de métier refusé ne fait pas partie de cette demande.']);
+            $this->postJson($url, [...$this->payment([], [$macon, $plombier, $peintre]), 'quote_bid_ids' => null])
+                ->assertJsonValidationErrors(['refused_trade_ids' => 'Choisissez au moins un corps de métier. Pour tout refuser, annulez la demande de devis.'])
+                ->assertJsonMissingValidationErrors(['proposal_id']);
+            $this->postJson($url, $this->payment([$mason->id], [$plombier, $plombier, $peintre]))
+                ->assertJsonValidationErrors(['refused_trade_ids.1']);
+        }
+
+        $this->assertSame(0, PaymentTransaction::query()->count());
+        $this->assertSame(0, QuoteRequestTrade::query()->where('status', '!=', QuoteRequestTradeStatus::Recherche->value)->count());
+    }
+
+    public function test_an_order_without_refusal_still_needs_an_offer_for_every_trade(): void
+    {
+        $site = $this->quoteRequest(['macon', 'plombier']);
+        $mason = $this->bid($this->line($site, 'macon'), 'Kouamé Koffi', 25000, 4.9);
+
+        foreach ([[], ['refused_trade_ids' => []], ['refused_trade_ids' => null]] as $extra) {
+            $this->postJson('/api/v1/promoter/payments', [...$this->payment([$mason->id]), ...$extra])
+                ->assertJsonValidationErrors(['quote_bid_ids' => 'Choisissez une offre pour « Plombier ».']);
+        }
+
+        // Une liste de refus vide est la même demande de paiement : la clé d’idempotence reste valable.
+        $plumber = $this->bid($this->line($site, 'plombier'), 'Awa Traoré', 20000, 4.5);
+        $payment = $this->postJson('/api/v1/promoter/payments', $this->payment([$mason->id, $plumber->id]), ['Idempotency-Key' => 'devis-complet'])->assertCreated()->json('data.id');
+        $this->postJson('/api/v1/promoter/payments', [...$this->payment([$mason->id, $plumber->id]), 'refused_trade_ids' => []], ['Idempotency-Key' => 'devis-complet'])->assertOk()->assertJsonPath('data.id', $payment);
+        $this->assertSame(['quote_bid_ids'], array_keys(PaymentTransaction::query()->sole()->metadata['target']));
+    }
+
+    public function test_the_refusals_are_kept_until_the_mobile_money_payment_is_confirmed(): void
+    {
+        $site = $this->quoteRequest(['macon', 'peintre']);
+        $mason = $this->bid($this->line($site, 'macon'), 'Kouamé Koffi', 25000, 4.9);
+        $refused = $this->line($site, 'peintre');
+        $payment = [...$this->payment([$mason->id], [$refused->id]), 'phone_number' => '0712341111'];
+
+        $id = $this->postJson('/api/v1/promoter/payments', $payment, ['Idempotency-Key' => 'devis-en-attente'])
+            ->assertCreated()
+            ->assertJsonPath('data.status.value', 'en_attente')
+            ->json('data.id');
+        $this->assertSame(QuoteRequestTradeStatus::Recherche, $refused->refresh()->status);
+
+        // La même clé ne peut pas servir à une commande avec d’autres refus.
+        $this->postJson('/api/v1/promoter/payments', [...$payment, 'refused_trade_ids' => []], ['Idempotency-Key' => 'devis-en-attente'])
+            ->assertJsonValidationErrors(['idempotency_key']);
+
+        // Une offre arrivée entre-temps sur le métier refusé n’est pas retenue.
+        $late = $this->bid($refused, 'Déco Plus', 15000, 4.2);
+
+        $this->travel(2)->minutes();
+        $this->artisan('ochantier:reconcile-payments')->assertSuccessful();
+        $this->artisan('ochantier:reconcile-payments')->assertSuccessful();
+
+        $transaction = PaymentTransaction::query()->findOrFail($id);
+        $this->assertSame('reussie', $transaction->status->value);
+        $this->assertArrayNotHasKey('settlement', $transaction->metadata);
+        $this->assertSame(QuoteRequestTradeStatus::Refuse, $refused->refresh()->status);
+        $this->assertSame(QuoteBidStatus::NonRetenue, $late->refresh()->status);
+        $this->assertSame(27500, QuoteRequest::query()->sole()->total_amount);
+    }
+
+    public function test_a_failed_payment_refuses_nothing(): void
+    {
+        $site = $this->quoteRequest(['macon', 'peintre']);
+        $mason = $this->bid($this->line($site, 'macon'), 'Kouamé Koffi', 25000, 4.9);
+        $refused = $this->line($site, 'peintre');
+
+        $this->postJson('/api/v1/promoter/payments', [...$this->payment([$mason->id], [$refused->id]), 'phone_number' => '0712340000'])->assertJsonPath('data.status.value', 'echouee');
+
+        $this->assertSame(QuoteRequestTradeStatus::Recherche, $refused->refresh()->status);
+        $this->assertSame(QuoteRequestStatus::Recherche, QuoteRequest::query()->sole()->status);
+        $this->bid($refused, 'Déco Plus', 15000, 4.2);
+    }
+
+    public function test_no_offer_is_added_once_the_request_is_ordered_even_from_a_line_read_before(): void
+    {
+        $site = $this->quoteRequest(['macon', 'peintre']);
+        $mason = $this->bid($this->line($site, 'macon'), 'Kouamé Koffi', 25000, 4.9);
+        // Ligne lue avant la commande, comme par la requête d’un professionnel qui propose au même moment.
+        $stale = $this->line($site, 'peintre')->load('quoteRequest');
+
+        $this->postJson('/api/v1/promoter/payments', $this->payment([$mason->id], [$stale->id]))->assertCreated();
+
+        try {
+            $this->bid($stale, 'Déco Plus', 15000, 4.2);
+            $this->fail('Une offre a été ajoutée sur un métier refusé.');
+        } catch (ValidationException $exception) {
+            $this->assertSame('Ce corps de métier n’attend plus de proposition.', $exception->getMessage());
+        }
+
+        $this->assertSame(1, QuoteBid::query()->count());
     }
 
     public function test_a_quote_request_can_be_cancelled_before_the_order(): void
@@ -326,10 +511,11 @@ class QuoteRequestTest extends PromoterTestCase
 
     /**
      * @param  list<string>  $bids
+     * @param  list<string>  $refusedTrades
      * @return array<string, mixed>
      */
-    private function payment(array $bids): array
+    private function payment(array $bids, array $refusedTrades = []): array
     {
-        return ['quote_bid_ids' => $bids, 'operator_code' => 'orange_money', 'dial_code' => '225', 'phone_number' => '0712345634'];
+        return ['quote_bid_ids' => $bids, ...($refusedTrades ? ['refused_trade_ids' => $refusedTrades] : []), 'operator_code' => 'orange_money', 'dial_code' => '225', 'phone_number' => '0712345634'];
     }
 }

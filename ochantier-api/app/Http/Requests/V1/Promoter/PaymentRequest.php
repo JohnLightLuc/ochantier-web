@@ -12,6 +12,7 @@ use Illuminate\Validation\Validator;
  * Paiement Mobile Money (« Payer ») ou son devis : ce qui est réglé (acompte d’une proposition, échéances, versement
  * d’un paiement flexible, formule d’abonnement ou facture de renouvellement), l’opérateur et, pour payer, le numéro
  * qui reçoit la demande de paiement. installments (2 ou 3) règle un acompte ou des échéances en plusieurs fois.
+ * refused_trade_ids accompagne la commande des devis (quote_bid_ids) : les corps de métier auxquels le promoteur renonce.
  */
 class PaymentRequest extends FormRequest
 {
@@ -41,6 +42,8 @@ class PaymentRequest extends FormRequest
             'contractor_bid_id' => ['nullable', 'uuid'],
             'quote_bid_ids' => ['nullable', 'array', 'min:1', 'max:20'],
             'quote_bid_ids.*' => ['uuid', 'distinct'],
+            'refused_trade_ids' => ['nullable', 'array', 'max:20'],
+            'refused_trade_ids.*' => ['uuid', 'distinct'],
             'installments' => ['sometimes', 'integer', 'in:1,2,3'],
             'operator_code' => ['required', 'string', Rule::exists('payment_operators', 'code')->where('is_active', true)->where('supports_collection', true)],
             ...($paying ? $this->phoneRules() : []),
@@ -57,7 +60,11 @@ class PaymentRequest extends FormRequest
             function (Validator $validator): void {
                 $targets = collect(self::TARGETS)->filter(fn (string $key) => $this->filled($key));
 
-                if ($targets->count() !== 1) {
+                if ($this->refusedTradeIds() !== [] && (! $targets->contains('quote_bid_ids') || $this->input('quote_bid_ids') === [])) {
+                    $validator->errors()->add('refused_trade_ids', $targets->diff(['quote_bid_ids'])->isEmpty()
+                        ? 'Choisissez au moins un corps de métier. Pour tout refuser, annulez la demande de devis.'
+                        : 'Seule une commande de devis peut refuser des corps de métier.');
+                } elseif ($targets->count() !== 1) {
                     $validator->errors()->add($targets->first() ?? 'proposal_id', $targets->isEmpty()
                         ? 'Indiquez ce que vous payez : proposal_id (acompte), schedule_ids (échéances), installment_id (versement), plan_code (formule), subscription_invoice_id (facture d’abonnement) quote_bid_ids (commande des devis) ou contractor_bid_id (acompte de l’offre contractuelle).'
                         : 'Payez une seule chose à la fois.');
@@ -97,7 +104,10 @@ class PaymentRequest extends FormRequest
     }
 
     /**
-     * @return array{proposal_id?: string, schedule_ids?: list<string>, installment_id?: string, plan_code?: string, subscription_invoice_id?: string, quote_bid_ids?: list<string>, contractor_bid_id?: string}
+     * Ce qui est payé. Les métiers refusés n’y figurent que s’il y en a : ils sont ainsi gardés avec le paiement et
+     * comptent dans son empreinte.
+     *
+     * @return array{proposal_id?: string, schedule_ids?: list<string>, installment_id?: string, plan_code?: string, subscription_invoice_id?: string, quote_bid_ids?: list<string>, refused_trade_ids?: list<string>, contractor_bid_id?: string}
      */
     public function target(): array
     {
@@ -106,12 +116,22 @@ class PaymentRequest extends FormRequest
         }
 
         if ($this->filled('quote_bid_ids')) {
-            return ['quote_bid_ids' => array_values((array) $this->input('quote_bid_ids'))];
+            $refused = $this->refusedTradeIds();
+
+            return ['quote_bid_ids' => array_values((array) $this->input('quote_bid_ids')), ...($refused === [] ? [] : ['refused_trade_ids' => $refused])];
         }
 
         $key = collect(self::TARGETS)->first(fn (string $key) => $this->filled($key));
 
         return [$key => (string) $this->input($key)];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function refusedTradeIds(): array
+    {
+        return array_values((array) $this->input('refused_trade_ids'));
     }
 
     /**

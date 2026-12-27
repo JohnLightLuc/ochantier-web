@@ -10,6 +10,7 @@ enum QuoteRequestTradeStatus: string
     case Recherche = 'recherche';
     case Commande = 'commande';
     case Realise = 'realise';
+    case Refuse = 'refuse';
 
     public function label(): string
     {
@@ -17,6 +18,7 @@ enum QuoteRequestTradeStatus: string
             self::Recherche => 'Recherche de technicien',
             self::Commande => 'Commandé',
             self::Realise => 'Effectué',
+            self::Refuse => 'Refusé',
         };
     }
 }

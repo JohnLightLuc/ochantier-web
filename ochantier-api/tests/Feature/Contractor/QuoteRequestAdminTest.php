@@ -148,6 +148,29 @@ class QuoteRequestAdminTest extends ContractorMarketTestCase
         $this->asAdmin()->getJson('/api/v1/admin/quote-requests?status=visite_programmee')->assertJsonPath('meta.total', 1);
     }
 
+    public function test_a_trade_refused_by_the_promoter_is_shown_as_refused(): void
+    {
+        $site = $this->quoteRequest('Villa Riviera', 'Cocody', ['electricien', 'plombier']);
+        $refused = $this->line($site, 'plombier');
+        $proposal = $this->propose($this->line($site, 'electricien')->id)->json('data.id');
+        $this->asPromoter()->postJson('/api/v1/promoter/payments', ['quote_bid_ids' => [$proposal], 'refused_trade_ids' => [$refused->id], 'operator_code' => 'orange_money', 'dial_code' => '225', 'phone_number' => '0712349999'])->assertCreated();
+
+        $this->asAdmin()->getJson('/api/v1/admin/quote-requests?status=refuse')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('meta.counts.refuse', 1)
+            ->assertJsonPath('meta.counts.devis_recu', 0)
+            ->assertJsonPath('data.0.id', $refused->id)
+            ->assertJsonPath('data.0.status', ['value' => 'refuse', 'label' => 'Refusé']);
+        $this->asAdmin()->getJson('/api/v1/admin/quote-requests/'.$refused->id)
+            ->assertJsonPath('data.status.value', 'refuse')
+            ->assertJsonPath('data.selected', null)
+            ->assertJsonPath('data.request.trades_count', 2)
+            ->assertJsonPath('data.payment.covers_trades', 1)
+            ->assertJsonPath('data.actions', ['extend' => false, 'cancel' => false, 'remind_promoter' => false, 'remind_contractor' => false, 'decide_visit' => false])
+            ->assertJsonPath('data.timeline.0.what', 'a refusé ce corps de métier');
+    }
+
     public function test_only_authorised_admins_decide(): void
     {
         $line = $this->line($this->quoteRequest('Villa Riviera', 'Cocody', ['electricien']), 'electricien');

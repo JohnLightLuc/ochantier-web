@@ -1,5 +1,10 @@
 # Commande de devis : réponse du backend
 
+> **Dépassé en partie depuis le 26 décembre 2026.** La commande partielle est possible en refusant explicitement les
+> autres métiers avec `refused_trade_ids`. `ready_to_order` veut maintenant dire « au moins un métier a une offre » et
+> `order_blocked_reason` n’est renseigné que si aucun n’en a. Sans `refused_trade_ids`, les règles et erreurs de
+> paiement ci-dessous restent valables. Voir « Commander une partie des devis » dans la collection Postman Promoteur.
+
 Date : 1er décembre 2026 · Apps concernées : **Promoteur** (et **Pro** pour le point 5)
 
 Réponse à la question « Commande de devis : commande partielle ». Les routes sont relatives à

@@ -9019,7 +9019,9 @@
                 "exec": [
                   "pm.test('Statut 200', () => pm.response.to.have.status(200));",
                   "const trades = pm.response.json().data.trades;",
-                  "if (trades.every(t => t.offers.length)) { pm.collectionVariables.set('quote_bid_ids', JSON.stringify(trades.map(t => t.offers[0].id))); }"
+                  "if (trades.every(t => t.offers.length)) { pm.collectionVariables.set('quote_bid_ids', JSON.stringify(trades.map(t => t.offers[0].id))); }",
+                  "const chosen = trades.filter(t => t.offers.length).slice(0, trades.every(t => t.offers.length) && trades.length > 1 ? -1 : undefined);",
+                  "if (chosen.length) { pm.collectionVariables.set('partial_quote_bid_ids', JSON.stringify(chosen.map(t => t.offers[0].id))); pm.collectionVariables.set('refused_trade_ids', JSON.stringify(trades.filter(t => !chosen.includes(t)).map(t => t.id))); }"
                 ]
               }
             }
@@ -9048,7 +9050,7 @@
                 "quote-request"
               ]
             },
-            "description": "Carte « Offres de devis » du détail chantier, dans `data` :\n- `reference` (`DV-2026-0001`), `status` (`recherche`, `commande`, `recu`), `notes` ;\n- `trades` : par corps de métier, `offers` = les **3 meilleures** offres (note du technicien décroissante, puis prix croissant ; `is_best` sur la première), chacune envoyée par un entrepreneur vérifié du métier et de la ville, avec `technician` (`contractor_id`, `kind` entreprise ou indépendant, `name`, `photo_url` (logo ou photo), `rating`, `experience_years`), `visit_date`, `visit_slot`, `visit_duration`, `comment`, `distance_km` et `amount` (frais de l’entrepreneur plus frais de service O’CHANTIER) ; `selected` (offre commandée) ; `quote` (devis réalisé : `number`, `issued_on`, `valid_until`, `technician`, `site`, `items` désignation / prix unitaire / quantité / total, `total_amount`, `status` « Effectué », `document` à télécharger) ;\n- après la commande, `orderable` (le métier a au moins une offre à choisir), `visit` (mission de visite : `status` planifiee / report_propose / realisee, `date`, `slot`, `reschedule` en attente de votre décision) et `versions` (devis envoyés, avec `status` envoye ou recu et le PDF) ;\n    - `response_deadline` (date limite des propositions), `offers_count`, `ready_to_order` (chaque métier a au moins une offre : condition du bouton « Commander »), `order_blocked_reason` (texte à afficher quand la commande n’est pas possible, ex. « En attente d’une offre pour « Soudeur ». », sinon `null`), `total_amount` (commande payée), `quotes_total_amount` (total estimé des devis reçus), `can_cancel`.\n\nLe script enregistre dans `quote_bid_ids` la meilleure offre de chaque métier, pour « Commander les devis ».",
+            "description": "Carte « Offres de devis » du détail chantier, dans `data` :\n- `reference` (`DV-2026-0001`), `status` (`recherche`, `commande`, `recu`), `notes` ;\n- `trades` : par corps de métier, `offers` = les **3 meilleures** offres (note du technicien décroissante, puis prix croissant ; `is_best` sur la première), chacune envoyée par un entrepreneur vérifié du métier et de la ville, avec `technician` (`contractor_id`, `kind` entreprise ou indépendant, `name`, `photo_url` (logo ou photo), `rating`, `experience_years`), `visit_date`, `visit_slot`, `visit_duration`, `comment`, `distance_km` et `amount` (frais de l’entrepreneur plus frais de service O’CHANTIER) ; `selected` (offre commandée) ; `quote` (devis réalisé : `number`, `issued_on`, `valid_until`, `technician`, `site`, `items` désignation / prix unitaire / quantité / total, `total_amount`, `status` « Effectué », `document` à télécharger) ;\n- par métier, `orderable` (au moins une offre à choisir), `refusable` (`true` tant que la demande est en recherche : le métier peut être refusé, même sans offre) et `status` (`recherche`, `commande`, `realise`, `refuse` « Refusé » : ni visite ni devis attendu) ; après la commande, `visit` (mission de visite : `status` planifiee / report_propose / realisee, `date`, `slot`, `reschedule` en attente de votre décision) et `versions` (devis envoyés, avec `status` envoye ou recu et le PDF) ;\n    - `response_deadline` (date limite des propositions), `offers_count`, `ready_to_order` (au moins un métier a une offre : la commande est possible, en refusant les métiers encore sans offre), `order_blocked_reason` (texte à afficher quand **aucun** métier n’a d’offre, ex. « En attente d’une offre pour « Soudeur ». », sinon `null`), `refused_trades_count` (métiers refusés à la commande), `total_amount` (commande payée), `quotes_total_amount` (total estimé des devis reçus), `can_cancel`.\n\nLe script enregistre dans `quote_bid_ids` la meilleure offre de chaque métier, pour « Commander les devis ». Dès qu’au moins un métier a une offre, il prépare aussi `partial_quote_bid_ids` et `refused_trade_ids` pour « Commander une partie des devis » : le dernier métier est refusé, avec ceux qui n’ont pas d’offre.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -9367,7 +9369,7 @@
                 "quote"
               ]
             },
-            "description": "Montant de la « Commande des devis » : `quote_bid_ids` = **une** offre par corps de métier, parmi les 3 meilleures. Un seul paiement couvre tous les techniciens.",
+            "description": "Montant de la « Commande des devis » : `quote_bid_ids` = **une** offre par corps de métier commandé, parmi les 3 meilleures ; `refused_trade_ids` (facultatif) = les `trades[].id` des métiers refusés, qui ne coûtent rien. Mêmes contrôles que « Commander les devis ». Un seul paiement couvre tous les techniciens.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -9482,7 +9484,7 @@
                 "payments"
               ]
             },
-            "description": "Paie la « Commande des devis » (motif `commande_devis`, reçu PDF). Les offres choisies sont commandées, les autres ne sont pas retenues ; le chantier passe à « Devis commandé ». Il faut une offre par métier (**422** sinon). Chaque devis réalisé est ensuite ajouté automatiquement aux documents du chantier.",
+            "description": "Paie la « Commande des devis » (motif `commande_devis`, reçu PDF). Les offres choisies sont commandées, les autres ne sont pas retenues ; le chantier passe à « Devis commandé ». Il faut une offre par métier (**422** sinon), sauf pour les métiers refusés avec `refused_trade_ids` : voir « Commander une partie des devis ». Chaque devis réalisé est ensuite ajouté automatiquement aux documents du chantier.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -9603,6 +9605,120 @@
                 }
               ],
               "body": "{\n  \"message\": \"Choisissez une offre pour « Plombier ».\",\n  \"errors\": {\n    \"quote_bid_ids\": [\n      \"Choisissez une offre pour « Plombier ».\"\n    ]\n  }\n}"
+            }
+          ]
+        },
+        {
+          "id": "34aab1ca-72a7-4106-9a6e-fd0e0bbc1dc3",
+          "name": "Commander une partie des devis",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut 201, ou 422 si la demande est déjà commandée', () => pm.expect(pm.response.code).to.be.oneOf([201, 422]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/promoter/payments",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "promoter",
+                "payments"
+              ]
+            },
+            "description": "Commande certains corps de métier et refuse les autres, en un seul paiement. **Le refus est définitif pour cette demande.**\n\n| Champ | Description |\n|---|---|\n| `quote_bid_ids` | Une offre par métier commandé (au moins une). |\n| `refused_trade_ids` | `trades[].id` des métiers refusés, même sans offre. |\n\nChaque métier doit être choisi **ou** refusé. Le montant ne porte que sur les offres choisies. Une fois le paiement **réussi**, le métier refusé passe à `refuse`, ses offres en attente ne sont pas retenues et les professionnels sont prévenus ; un paiement échoué ne refuse rien. La demande passe à `recu` quand tous les métiers non refusés ont leur devis.\n\n**422** :\n- `quote_bid_ids` : « Choisissez une offre ou refusez « Plombier ». » (métier sans décision) ;\n- `refused_trade_ids` : « « Maçon » ne peut pas être à la fois choisi et refusé. » ;\n- `refused_trade_ids` : « Un corps de métier refusé ne fait pas partie de cette demande. » ;\n- `refused_trade_ids` : « Choisissez au moins un corps de métier. Pour tout refuser, annulez la demande de devis. »\n\nSans `refused_trade_ids` (absent ou vide), la règle est celle de « Commander les devis ».",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{registered_access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quote_bid_ids\": {{partial_quote_bid_ids}},\n  \"refused_trade_ids\": {{refused_trade_ids}},\n  \"operator_code\": \"orange_money\",\n  \"dial_code\": \"{{dial_code}}\",\n  \"phone_number\": \"{{payment_phone}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [
+            {
+              "id": "1010143d-1a76-471a-ab15-59460670524f",
+              "name": "422 · Un métier sans décision",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{registered_access_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/promoter/payments",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "promoter",
+                    "payments"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"quote_bid_ids\": [\n    \"01a1bcfd-558b-71dd-a46d-eb33e5dceaf8\"\n  ],\n  \"refused_trade_ids\": [\n    \"01a1bcfd-5555-7000-8000-000000000001\"\n  ],\n  \"operator_code\": \"orange_money\",\n  \"dial_code\": \"225\",\n  \"phone_number\": \"0712345634\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "status": "Unprocessable Content",
+              "code": 422,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"message\": \"Choisissez une offre ou refusez « Plombier ».\",\n  \"errors\": {\n    \"quote_bid_ids\": [\n      \"Choisissez une offre ou refusez « Plombier ».\"\n    ]\n  }\n}"
             }
           ]
         },
@@ -19138,6 +19254,14 @@
     },
     {
       "key": "quote_bid_ids",
+      "value": "[]"
+    },
+    {
+      "key": "partial_quote_bid_ids",
+      "value": "[]"
+    },
+    {
+      "key": "refused_trade_ids",
       "value": "[]"
     },
     {
