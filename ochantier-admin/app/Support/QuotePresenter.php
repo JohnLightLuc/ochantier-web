@@ -21,6 +21,7 @@ class QuotePresenter
         'devis_en_preparation' => 'a',
         'devis_envoye' => 'p',
         'devis_recu' => 'g',
+        'refuse' => 'n',
         'expiree' => 'n',
         'annulee' => 'n',
     ];
@@ -76,7 +77,8 @@ class QuotePresenter
     public static function quote(array $q): array
     {
         $visit = $q['visit'];
-        $payment = $q['payment'];
+        // Un métier refusé n’est pas couvert par le paiement de la commande.
+        $payment = $q['status']['value'] === 'refuse' ? null : $q['payment'];
         $selected = collect($q['bids'])->firstWhere('is_selected', true);
         $money = fn (?int $amount): ?string => $amount === null ? null : number_format($amount, 0, ',', ' ').' FCFA';
 

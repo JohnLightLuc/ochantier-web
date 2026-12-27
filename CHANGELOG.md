@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## Demandes de devis (Back Office) — 2026-12-27
+- Statut « Refusé » dans le filtre et l’onglet « Clôturées » ; statut « Visite contestée » dans le filtre et l’onglet « En cours ».
+- Fiche d’un corps de métier refusé : textes adaptés, et le paiement de la commande, qui ne le couvre pas, n’y figure plus.
+
 ## Commande partielle des devis (API) — 2026-12-26
 - Le promoteur peut refuser un ou plusieurs corps de métier au moment de commander ses devis (`refused_trade_ids`), même sans offre reçue. Le refus est définitif pour la demande et le paiement ne couvre que les métiers choisis.
 - Nouveau statut de métier « Refusé » : offres en attente non retenues, professionnels prévenus avec un message propre, demande « Devis reçu » dès que les métiers commandés ont leur devis.

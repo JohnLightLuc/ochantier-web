@@ -15,6 +15,7 @@ import { Head, Link, router } from '@inertiajs/react';
  */
 export default function QuoteShow({ quote: q, can }: QuoteShowProps) {
     const actions = useQuoteActions();
+    const refused = q.status.value === 'refuse';
     const meta: [string, string, string][] = [
         ['apartment', 'Promoteur', q.promoter],
         ['location_on', 'Lieu', q.place],
@@ -120,7 +121,7 @@ export default function QuoteShow({ quote: q, can }: QuoteShowProps) {
                                 )}
                             </>
                         ) : (
-                            <span style={{ fontSize: 'var(--fs-md)', color: 'var(--c-muted)' }}>La visite sera planifiée quand le promoteur aura choisi et payé une proposition.</span>
+                            <span style={{ fontSize: 'var(--fs-md)', color: 'var(--c-muted)' }}>{refused ? 'Aucune visite : le promoteur a refusé ce corps de métier lors de la commande des devis.' : 'La visite sera planifiée quand le promoteur aura choisi et payé une proposition.'}</span>
                         )}
                     </Block>
 
@@ -159,7 +160,7 @@ export default function QuoteShow({ quote: q, can }: QuoteShowProps) {
                     </div>
 
                     <Block icon="payments" title="Finances · visite">
-                        {q.finance.length ? <KeyValues items={q.finance} /> : <span style={{ fontSize: 'var(--fs-md)', color: 'var(--c-muted)' }}>Aucune proposition choisie pour l’instant.</span>}
+                        {q.finance.length ? <KeyValues items={q.finance} /> : <span style={{ fontSize: 'var(--fs-md)', color: 'var(--c-muted)' }}>{refused ? 'Rien à payer : ce corps de métier a été refusé et n’est pas compris dans la commande.' : 'Aucune proposition choisie pour l’instant.'}</span>}
                         {q.payment && (
                             <div style={{ marginTop: 'var(--space-3)' }}>
                                 <KeyValues
@@ -178,7 +179,7 @@ export default function QuoteShow({ quote: q, can }: QuoteShowProps) {
 
                     <Block icon="task" title="Versions du devis" count={q.versions.length ? `${q.versions.length} envoyée${q.versions.length > 1 ? 's' : ''}` : undefined}>
                         {q.versions.length === 0 ? (
-                            <span style={{ fontSize: 'var(--fs-md)', color: 'var(--c-muted)' }}>Aucun devis envoyé pour l’instant.</span>
+                            <span style={{ fontSize: 'var(--fs-md)', color: 'var(--c-muted)' }}>{refused ? 'Aucun devis attendu pour ce corps de métier.' : 'Aucun devis envoyé pour l’instant.'}</span>
                         ) : (
                             q.versions.map((v, i) => (
                                 <div key={v.id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap', padding: 'var(--space-2_5) 0', borderTop: i ? '1px solid var(--c-line-soft)' : undefined }}>
