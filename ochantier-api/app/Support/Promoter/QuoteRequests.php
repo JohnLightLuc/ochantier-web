@@ -319,11 +319,14 @@ class QuoteRequests
      * Ce que règle la « Commande des devis » : chaque corps de métier est choisi (une offre parmi les meilleures) ou
      * refusé, et au moins un est choisi. Seules les offres choisies sont payées.
      *
+     * Le classement ne compte qu’avant de payer. Une fois le paiement demandé ($requested), l’offre choisie est honorée
+     * tant qu’elle est en attente, même si de meilleures offres sont arrivées depuis : l’argent a pu être encaissé.
+     *
      * @param  list<string>  $bidIds
      * @param  list<string>  $refusedTradeIds  Lignes de la demande (quote_request_trades) auxquelles le promoteur renonce.
      * @return array{kind: string, label: string, amount: int, site: Site, proposal: null, schedules: Collection<int, never>, lines: list<array{label: string, amount: int}>, done_text: string, quote_request: QuoteRequest, bids: Collection<int, QuoteBid>, refused_trades: Collection<int, QuoteRequestTrade>}
      */
-    public function payable(User $user, array $bidIds, array $refusedTradeIds = []): array
+    public function payable(User $user, array $bidIds, array $refusedTradeIds = [], bool $requested = false): array
     {
         /** @var Collection<int, QuoteBid> $bids */
         $bids = QuoteBid::query()->with(['quoteRequestTrade.quoteRequest.site', 'quoteRequestTrade.trade'])->whereKey($bidIds)->get();
@@ -362,7 +365,10 @@ class QuoteRequests
                     : 'Choisissez une offre pour « '.$line->trade->label.' ».']);
             }
 
-            if (! $this->bestBids($line)->contains('id', $chosen->first()->getKey())) {
+            $bid = $chosen->first();
+            $available = $requested ? $bid->status === QuoteBidStatus::Proposee : $this->bestBids($line)->contains('id', $bid->getKey());
+
+            if (! $available) {
                 throw ValidationException::withMessages(['quote_bid_ids' => 'Cette offre n’est plus proposée pour « '.$line->trade->label.' ».']);
             }
         }
