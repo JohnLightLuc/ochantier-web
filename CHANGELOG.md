@@ -6,6 +6,7 @@
 - `ready_to_order` et l’action « Choisir les offres de devis » s’activent dès qu’un métier a une offre ; nouveaux champs `refusable` et `refused_trades_count`.
 - Back Office (API) : statut « Refusé » dans la liste, les filtres et la fiche des demandes de devis.
 - Correctif : une offre envoyée pendant la commande ne peut plus arriver sur une demande déjà commandée.
+- Correctif : une offre déjà payée est commandée même si de meilleures offres arrivent pendant le paiement (l’argent était encaissé sans commande).
 - Migration à exécuter avant la mise en ligne : `2026_12_26_000100_add_refused_status_to_quote_request_trades`.
 
 ## O’CHANTIER PRO — 2026-11-16

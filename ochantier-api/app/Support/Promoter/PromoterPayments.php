@@ -117,16 +117,17 @@ class PromoterPayments
 
     /**
      * Ce que règle le paiement demandé : acompte d’une proposition acceptée, échéances non payées d’une même
-     * réservation, versement d’un paiement flexible, formule ou facture d’abonnement.
+     * réservation, versement d’un paiement flexible, formule ou facture d’abonnement. $requested : le paiement est déjà
+     * demandé, on rétablit ce qu’il règle (voir QuoteRequests::payable()).
      *
      * @param  array{proposal_id?: string|null, schedule_ids?: list<string>|null, installment_id?: string, plan_code?: string, subscription_invoice_id?: string, quote_bid_ids?: list<string>, refused_trade_ids?: list<string>, contractor_bid_id?: string}  $target
      * @return array{kind: string, label: string, amount: int, site: Site|null, proposal: Proposal|null, schedules: Collection<int, PaymentSchedule>, lines: list<array{label: string, amount: int}>, done_text: string}
      */
-    public function payable(User $user, array $target): array
+    public function payable(User $user, array $target, bool $requested = false): array
     {
         return match (true) {
             isset($target['proposal_id']) => $this->deposit($user, $target['proposal_id']),
-            isset($target['quote_bid_ids']) => app(QuoteRequests::class)->payable($user, $target['quote_bid_ids'], $target['refused_trade_ids'] ?? []),
+            isset($target['quote_bid_ids']) => app(QuoteRequests::class)->payable($user, $target['quote_bid_ids'], $target['refused_trade_ids'] ?? [], $requested),
             isset($target['contractor_bid_id']) => app(ContractorOffers::class)->payable($user, $target['contractor_bid_id']),
             isset($target['installment_id']) => $this->flexibleInstallment($user, $target['installment_id']),
             isset($target['plan_code']) || isset($target['subscription_invoice_id']) => $this->subscriptions->payable($this->access->profile($user), $target),
@@ -502,7 +503,7 @@ class PromoterPayments
             throw ValidationException::withMessages(['payment' => 'Ce paiement ne peut pas être appliqué automatiquement.']);
         }
 
-        return $this->split($this->payable($user, $target), $profile, (int) ($transaction->metadata['installments'] ?? 1), true);
+        return $this->split($this->payable($user, $target, true), $profile, (int) ($transaction->metadata['installments'] ?? 1), true);
     }
 
     /**

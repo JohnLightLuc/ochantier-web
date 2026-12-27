@@ -339,6 +339,34 @@ class QuoteRequestTest extends PromoterTestCase
         $this->bid($refused, 'Déco Plus', 15000, 4.2);
     }
 
+    public function test_a_paid_offer_is_ordered_even_if_better_offers_arrive_during_the_payment(): void
+    {
+        $site = $this->quoteRequest(['macon']);
+        $line = $this->line($site, 'macon');
+        $chosen = $this->bid($line, 'Kouamé Koffi', 25000, 4.0);
+
+        $id = $this->postJson('/api/v1/promoter/payments', [...$this->payment([$chosen->id]), 'phone_number' => '0712341111'])
+            ->assertCreated()
+            ->assertJsonPath('data.status.value', 'en_attente')
+            ->json('data.id');
+
+        // Assez de meilleures offres arrivent pour que l’offre choisie ne soit plus montrée au promoteur.
+        $better = collect(range(1, QuoteRequests::BEST_BIDS))->map(fn (int $rank) => $this->bid($line, 'Bâti Pro '.$rank, 20000, 4.9));
+        $this->assertFalse(app(QuoteRequests::class)->bestBids($line)->contains('id', $chosen->id));
+
+        $this->travel(2)->minutes();
+        $this->artisan('ochantier:reconcile-payments')->assertSuccessful();
+        $this->artisan('ochantier:reconcile-payments')->assertSuccessful();
+
+        $transaction = PaymentTransaction::query()->findOrFail($id);
+        $this->assertSame('reussie', $transaction->status->value);
+        $this->assertArrayNotHasKey('settlement', $transaction->metadata);
+        $this->assertSame(QuoteRequestStatus::Commande, QuoteRequest::query()->sole()->status);
+        $this->assertSame($chosen->id, $line->refresh()->selected_bid_id);
+        $this->assertSame(QuoteBidStatus::Choisie, $chosen->refresh()->status);
+        $better->each(fn (QuoteBid $bid) => $this->assertSame(QuoteBidStatus::NonRetenue, $bid->refresh()->status));
+    }
+
     public function test_no_offer_is_added_once_the_request_is_ordered_even_from_a_line_read_before(): void
     {
         $site = $this->quoteRequest(['macon', 'peintre']);
