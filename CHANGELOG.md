@@ -1,5 +1,9 @@
 # Journal des modifications
 
+## Recherches d’effectifs (Back Office) — 2026-12-27
+- Nouveau module « Recherches d’effectifs » : demandes d’ouvriers des professionnels O’CHANTIER PRO, par statut, la file à traiter d’abord.
+- Fiche : besoins par métier, conditions, acompte et échéances du solde ; envoi de l’offre avec les ouvriers contactés, ou par recherche automatique.
+
 ## Demandes de devis (Back Office) — 2026-12-27
 - Statut « Refusé » dans le filtre et l’onglet « Clôturées » ; statut « Visite contestée » dans le filtre et l’onglet « En cours ».
 - Fiche d’un corps de métier refusé : textes adaptés, et le paiement de la commande, qui ne le couvre pas, n’y figure plus.
