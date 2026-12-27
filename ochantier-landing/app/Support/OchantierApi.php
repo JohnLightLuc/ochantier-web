@@ -111,11 +111,18 @@ class OchantierApi
         return $response->successful() ? $response : null;
     }
 
+    /**
+     * L’API vérifie la clé dans X-Landing-Key. Elle est aussi envoyée dans Authorization : le pare-feu de l’hébergeur
+     * refuse (406) tout envoi de fichier sans authentification standard, donc les candidatures avec leur pièce d’identité.
+     */
     private function client(): PendingRequest
     {
+        $key = (string) config('services.ochantier_api.key');
+
         return Http::baseUrl((string) config('services.ochantier_api.url'))
             ->acceptJson()
-            ->withHeaders(['X-Landing-Key' => (string) config('services.ochantier_api.key')])
+            ->withToken($key)
+            ->withHeaders(['X-Landing-Key' => $key])
             ->timeout((int) config('services.ochantier_api.timeout', 15));
     }
 

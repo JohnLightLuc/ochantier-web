@@ -120,6 +120,8 @@ class LandingTest extends TestCase
             $parts = collect($r->data())->groupBy('name')->map(fn ($items) => $items->pluck('contents')->all());
 
             return $r->isMultipart()
+                && $r->hasHeader('X-Landing-Key', 'cle-du-site')
+                && $r->hasHeader('Authorization', 'Bearer cle-du-site')
                 && $parts['first_name'] === ['Adama']
                 && $parts['trade'] === ['Maçon']
                 && $parts['skills[]'] === ['Coffrage', 'Ferraillage']

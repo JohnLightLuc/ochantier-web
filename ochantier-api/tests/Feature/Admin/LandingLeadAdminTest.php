@@ -141,7 +141,7 @@ class LandingLeadAdminTest extends CommercialTestCase
             'commune' => 'Cocody', 'neighborhood' => 'Angré', 'mobility' => '10 km', 'availability' => 'Immédiate', 'available_days' => ['Lun', 'Mar'],
             'payout_method' => 'Orange Money', 'payout_number' => '0748123390', 'consent' => '1',
             ...$overrides,
-        ], ['Accept' => 'application/json', 'X-Landing-Key' => 'cle-du-site']);
+        ], ['Accept' => 'application/json', 'X-Landing-Key' => 'cle-du-site', 'Authorization' => 'Bearer cle-du-site']);
     }
 
     private function tokenFor(Admin $admin): string
