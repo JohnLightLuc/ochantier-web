@@ -7,6 +7,7 @@
 - Back Office (API) : statut « Refusé » dans la liste, les filtres et la fiche des demandes de devis.
 - Correctif : une offre envoyée pendant la commande ne peut plus arriver sur une demande déjà commandée.
 - Migration à exécuter avant la mise en ligne : `2026_12_26_000100_add_refused_status_to_quote_request_trades`.
+- Back Office (console) : métiers « Refusé » dans l’onglet Clôturées, le filtre et la fiche des demandes de devis. L’API doit être mise en ligne avant la console.
 
 ## O’CHANTIER PRO — 2026-11-16
 - Ajout des modules Entrepreneurs / Techniciens, Demandes de devis, Offres contractuelles.

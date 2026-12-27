@@ -21,6 +21,7 @@ class QuotePresenter
         'devis_en_preparation' => 'a',
         'devis_envoye' => 'p',
         'devis_recu' => 'g',
+        'refuse' => 'n',
         'expiree' => 'n',
         'annulee' => 'n',
     ];
@@ -78,6 +79,7 @@ class QuotePresenter
         $visit = $q['visit'];
         $payment = $q['payment'];
         $selected = collect($q['bids'])->firstWhere('is_selected', true);
+        $refused = $q['status']['value'] === 'refuse';
         $money = fn (?int $amount): ?string => $amount === null ? null : number_format($amount, 0, ',', ' ').' FCFA';
 
         return [
@@ -86,7 +88,7 @@ class QuotePresenter
             'requestStatus' => $q['request']['status']['label'] ?? null,
             'notes' => $q['request']['notes'],
             'tradesCount' => (int) $q['request']['trades_count'],
-            'otherLines' => $q['request']['other_lines'],
+            'otherLines' => array_map(fn (array $l): array => ['id' => $l['id'], 'trade' => $l['trade'], 'refused' => (bool) ($l['refused'] ?? false)], $q['request']['other_lines']),
             'deadlineIso' => $q['response_deadline'] ? Carbon::parse($q['response_deadline'])->toDateString() : null,
             'submittedAt' => self::date($q['submitted_at']),
             'orderedAt' => self::date($q['request']['ordered_at']),
@@ -138,7 +140,11 @@ class QuotePresenter
                 'status' => ['label' => $payment['status']['label'], 'tone' => self::PAYMENT_TONES[$payment['status']['value']] ?? 'n'],
                 'amount' => $money($payment['amount']),
                 'paidAt' => self::date($payment['completed_at']),
-                'shared' => $payment['covers_trades'] > 1 ? 'Commande groupée de '.$payment['covers_trades'].' métiers' : null,
+                'shared' => match (true) {
+                    $refused => 'Autres métiers de la demande, sans celui-ci',
+                    $payment['covers_trades'] > 1 => 'Commande groupée de '.$payment['covers_trades'].' métiers',
+                    default => null,
+                },
             ] : null,
             'versions' => array_map(fn (array $v): array => [
                 'id' => $v['id'],
