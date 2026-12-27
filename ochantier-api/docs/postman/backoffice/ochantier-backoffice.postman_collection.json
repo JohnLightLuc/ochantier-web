@@ -5717,7 +5717,7 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/admin/staffing-requests?status=recherche",
+              "raw": "{{base_url}}/admin/staffing-requests?status=recherche&per_page=20",
               "host": [
                 "{{base_url}}"
               ],
@@ -5729,10 +5729,51 @@
                 {
                   "key": "status",
                   "value": "recherche"
+                },
+                {
+                  "key": "per_page",
+                  "value": "20"
                 }
               ]
             },
-            "description": "Recherches d’effectifs des entrepreneurs (par défaut `status=recherche`), avec l’entrepreneur, le chantier, les besoins et les ouvriers proposés. Enregistre la première (`admin_staffing_request_id`).\n\nPermission : `missions.read`."
+            "description": "Recherches d’effectifs des entrepreneurs, avec l’entrepreneur, le chantier, les besoins et les ouvriers proposés. Enregistre la première (`admin_staffing_request_id`).\n\n| Paramètre | Description |\n|---|---|\n| `status` | recherche (par défaut), offre, payee, refusee ou annulee. |\n| `search` | Référence, professionnel, chantier ou métier. |\n| `page` | Page (1 par défaut). |\n| `per_page` | 1 à 100 (20 par défaut). |\n\nTri : `recherche` et `offre` par date de début ; les autres statuts, de la plus récente à la plus ancienne. `meta` : pagination et `counts` (nombre par statut).\n\nPermission : `missions.read`."
+          },
+          "response": []
+        },
+        {
+          "id": "8b1f6a3e-2c47-5d19-8e60-71d4c9a2f5b3",
+          "name": "Fiche d’une recherche d’effectifs",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut 200 ou 404', () => pm.expect(pm.response.code).to.be.oneOf([200, 404]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/staffing-requests/{{admin_staffing_request_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "staffing-requests",
+                "{{admin_staffing_request_id}}"
+              ]
+            },
+            "description": "Une recherche d’effectifs, quel que soit son statut : mêmes champs que dans la liste.\n\nPermission : `missions.read`."
           },
           "response": []
         },

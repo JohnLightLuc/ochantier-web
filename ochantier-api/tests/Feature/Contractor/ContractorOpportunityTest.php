@@ -3,12 +3,15 @@
 namespace Tests\Feature\Contractor;
 
 use App\Enums\ContractorVerificationStatus;
+use App\Enums\QuoteRequestTradeStatus;
 use App\Models\Commune;
+use App\Models\Notification;
 use App\Models\Offer;
 use App\Models\Setting;
 use App\Models\User;
 use App\Support\Promoter\ContractorOffers;
 use App\Support\Promoter\QuoteRequests;
+use App\Support\Promoter\SiteCommunes;
 
 class ContractorOpportunityTest extends ContractorMarketTestCase
 {
@@ -183,6 +186,22 @@ class ContractorOpportunityTest extends ContractorMarketTestCase
 
         $this->contractor->trades()->attach($this->trade('plombier'));
         $this->getJson('/api/v1/contractor/opportunities?kind=offers')->assertJsonCount(1, 'data');
+    }
+
+    public function test_a_trade_refused_with_the_quotes_is_left_out_of_the_contractual_offer(): void
+    {
+        $site = $this->quoteRequest('Villa Riviera', 'Cocody', ['electricien', 'plombier']);
+        $this->line($site, 'electricien')->update(['status' => QuoteRequestTradeStatus::Refuse]);
+        $offer = $this->contractOn($site);
+
+        $this->assertSame(0, Notification::query()->where('recipient_id', $this->user->id)->where('event_code', 'opportunity.offer')->count());
+        $this->asContractor()->getJson('/api/v1/contractor/opportunities?kind=offers')->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/contractor/opportunities/offers/'.$offer->id)
+            ->assertJsonPath('data.trades.*.code', ['plombier'])
+            ->assertJsonPath('data.response.eligible', false);
+
+        app(SiteCommunes::class)->notifyOpenRequests($offer->site);
+        $this->assertSame(0, Notification::query()->where('recipient_id', $this->user->id)->where('event_code', 'opportunity.offer')->count());
     }
 
     public function test_unknown_opportunities_and_missing_profiles_are_not_found(): void

@@ -541,6 +541,7 @@ Route::middleware('auth:admin')->group(function () {
 
         // Recherches d’effectifs des entrepreneurs : file et constitution de l’offre d’ouvriers.
         Route::get('staffing-requests', [StaffingRequestController::class, 'index'])->middleware('admin.can:missions.read')->name('staffing-requests.index');
+        Route::get('staffing-requests/{staffingRequest}', [StaffingRequestController::class, 'show'])->whereUuid('staffingRequest')->middleware('admin.can:missions.read')->name('staffing-requests.show');
         Route::get('staffing-requests/{staffingRequest}/candidates', [StaffingRequestController::class, 'candidates'])->whereUuid('staffingRequest')->middleware(['admin.can:missions.update', 'admin.can:workers.read'])->name('staffing-requests.candidates');
         Route::post('staffing-requests/{staffingRequest}/offer', [StaffingRequestController::class, 'offer'])->whereUuid('staffingRequest')->middleware('admin.can:missions.update')->name('staffing-requests.offer');
 

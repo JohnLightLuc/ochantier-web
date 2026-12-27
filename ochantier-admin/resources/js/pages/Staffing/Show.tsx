@@ -22,11 +22,13 @@ export default function StaffingShow({ staffing: s, candidates, can }: Props) {
     const [dialog, setDialog] = useState<'auto' | 'choix' | null>(null);
     const [processing, setProcessing] = useState(false);
     const open = s.status.value === 'recherche';
-    const picked = s.lines.flatMap((l) => (chosen[l.id] ?? []).map((worker) => ({ line_id: l.id, worker_id: worker })));
+    /** Ouvriers choisis encore proposables : la liste est relue après chaque envoi refusé, un ouvrier pris entre-temps n’y est plus. */
+    const kept = (line: StaffingLine, ids: string[] = []) => ids.filter((id) => candidates?.[line.id]?.workers.some((w) => w.id === id));
+    const picked = s.lines.flatMap((l) => kept(l, chosen[l.id]).map((worker) => ({ line_id: l.id, worker_id: worker })));
 
     const toggle = (line: StaffingLine, worker: string) =>
         setChosen((all) => {
-            const current = all[line.id] ?? [];
+            const current = kept(line, all[line.id]);
             return { ...all, [line.id]: current.includes(worker) ? current.filter((id) => id !== worker) : [...current, worker] };
         });
 
@@ -78,7 +80,7 @@ export default function StaffingShow({ staffing: s, candidates, can }: Props) {
                                 key={l.id}
                                 line={l}
                                 pool={candidates[l.id] ?? { workers: [], total: 0 }}
-                                chosen={chosen[l.id] ?? []}
+                                chosen={kept(l, chosen[l.id])}
                                 elsewhere={picked.filter((p) => p.line_id !== l.id).map((p) => p.worker_id)}
                                 onToggle={(worker) => toggle(l, worker)}
                             />

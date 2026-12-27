@@ -71,7 +71,7 @@ class SiteCommunes
 
         foreach (app(ContractorOpportunities::class)->openOffers()->where('site_id', $site->getKey())->get() as $offer) {
             $quote = $site->quoteRequests()->where('status', '!=', QuoteRequestStatus::Annule->value)->latest('submitted_at')->first();
-            $notifier->newContractOffer($offer, $quote ? $quote->trades()->pluck('trade_id')->all() : []);
+            $notifier->newContractOffer($offer, $quote ? $quote->keptTrades()->pluck('trade_id')->all() : []);
             $count++;
         }
 

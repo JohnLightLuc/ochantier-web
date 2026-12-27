@@ -4,6 +4,7 @@ namespace App\Support\Admin;
 
 use App\Enums\OfferType;
 use App\Enums\PricingVariable;
+use App\Enums\QuoteRequestTradeStatus;
 use App\Models\Admin;
 use App\Models\AuditLog;
 use App\Models\City;
@@ -104,7 +105,7 @@ class ContractOfferDirectory
             ->when($filters['trade'] ?? null, fn (Builder $query, string $code) => $query->whereExists(fn (QueryBuilder $sub) => $sub->select(DB::raw(1))->from('quote_requests')
                 ->join('quote_request_trades', 'quote_request_trades.quote_request_id', '=', 'quote_requests.id')
                 ->join('trades', 'trades.id', '=', 'quote_request_trades.trade_id')
-                ->whereColumn('quote_requests.site_id', 'offers.site_id')->where('trades.code', $code)))
+                ->whereColumn('quote_requests.site_id', 'offers.site_id')->where('quote_request_trades.status', '!=', QuoteRequestTradeStatus::Refuse->value)->where('trades.code', $code)))
             ->when($filters['city_id'] ?? null, fn (Builder $query, string $city) => $query->whereIn('sites.commune_id', DB::table('communes')->where('city_id', $city)->select('id')))
             ->when($filters['status'] ?? [], fn (Builder $query, array $statuses) => $query->whereRaw(self::statusSql().' IN ('.implode(',', array_fill(0, count($statuses), '?')).')', $statuses))
             ->orderByDesc('offers.published_at')
@@ -135,7 +136,7 @@ class ContractOfferDirectory
         $sites = DB::table('offers')->where('offer_type', OfferType::Contractuelle->value)->select('site_id');
 
         return [
-            'trades' => DB::table('trades')->whereIn('id', DB::table('quote_request_trades')->join('quote_requests', 'quote_requests.id', '=', 'quote_request_trades.quote_request_id')->whereIn('quote_requests.site_id', $sites)->select('quote_request_trades.trade_id'))
+            'trades' => DB::table('trades')->whereIn('id', DB::table('quote_request_trades')->join('quote_requests', 'quote_requests.id', '=', 'quote_request_trades.quote_request_id')->whereIn('quote_requests.site_id', $sites)->where('quote_request_trades.status', '!=', QuoteRequestTradeStatus::Refuse->value)->select('quote_request_trades.trade_id'))
                 ->orderBy('sort_order')->orderBy('label')->get(['code', 'label']),
             'cities' => City::query()->whereIn('id', DB::table('sites')->join('communes', 'communes.id', '=', 'sites.commune_id')->whereIn('sites.id', $sites)->select('communes.city_id'))->orderBy('name')->get(['id', 'name']),
         ];
@@ -164,13 +165,13 @@ class ContractOfferDirectory
     {
         $request = QuoteRequest::query()->where('site_id', $offer->site_id)->where('status', '!=', 'annule')
             ->where('submitted_at', '<=', $offer->published_at ?? now())->latest('submitted_at')
-            ->with('trades.selectedBid')->first();
+            ->with('keptTrades.selectedBid')->first();
 
         return $request ? [
             'id' => $request->id,
             'reference' => $request->reference,
-            'line_ids' => $request->trades->pluck('id')->values()->all(),
-            'contractor_ids' => $request->trades->map(fn ($line) => $line->selectedBid?->contractor_id)->filter()->unique()->values()->all(),
+            'line_ids' => $request->keptTrades->pluck('id')->values()->all(),
+            'contractor_ids' => $request->keptTrades->map(fn ($line) => $line->selectedBid?->contractor_id)->filter()->unique()->values()->all(),
         ] : null;
     }
 

@@ -69,8 +69,6 @@ class StaffingRequestsTest extends TestCase
     }
 
     /**
-     * L’API répond la recherche dans son statut, et une liste vide pour les autres.
-     *
      * @param  array<string, mixed>  $staffing
      */
     private function fakeApi(array $staffing): void
@@ -80,25 +78,43 @@ class StaffingRequestsTest extends TestCase
                 'line_id' => self::LINE, 'trade' => ['id' => 't1', 'code' => 'macon', 'label' => 'Maçon'], 'headcount' => 2, 'daily_rate' => 20000, 'total' => 1,
                 'workers' => [['id' => self::WORKER, 'reference' => 'OUV-0001', 'full_name' => 'Yao Koffi', 'phone' => '+225 07 12 34 56 78', 'daily_rate' => 22000, 'rating' => ['average' => 4.5, 'count' => 3], 'commune' => ['id' => 'co1', 'name' => 'Cocody']]],
             ]]]),
-            self::API.'/staffing-requests/*' => Http::response(['message' => 'Offre envoyée à l’entrepreneur.', 'data' => []]),
-            self::API.'/staffing-requests?*' => fn (ClientRequest $r) => Http::response(['data' => $r->data()['status'] === $staffing['status']['value'] ? [$staffing] : [], 'meta' => []]),
+            self::API.'/staffing-requests/*/offer' => Http::response(['message' => 'Offre envoyée à l’entrepreneur.', 'data' => []]),
+            self::API.'/staffing-requests/'.self::ID => Http::response(['data' => $staffing]),
+            self::API.'/staffing-requests/*' => Http::response(['message' => 'Introuvable.'], 404),
+            self::API.'/staffing-requests?*' => Http::response(['data' => [$staffing], 'meta' => [
+                'status' => 'recherche', 'current_page' => 2, 'last_page' => 3, 'per_page' => 20, 'total' => 41,
+                'counts' => ['recherche' => 41, 'offre' => 3, 'payee' => 0, 'refusee' => 0, 'annulee' => 0],
+            ]]),
         ]);
     }
 
-    public function test_the_list_opens_on_the_requests_to_handle_and_can_be_searched(): void
+    public function test_the_list_opens_on_the_requests_to_handle_with_the_count_of_each_status(): void
     {
         $this->fakeApi($this->staffing());
 
         $this->get('/recherches-effectifs')->assertOk()->assertInertia(fn (Assert $page) => $page->component('Staffing/Index')
             ->where('status', 'recherche')
-            ->where('requests.0.status', ['value' => 'recherche', 'label' => 'À traiter', 'tone' => 'a'])
-            ->where('requests.0.contractor', 'BATI-CI Construction')
-            ->where('requests.0.wanted', 2)
-            ->where('tabs.0.count', 1)
-            ->where('tabs.1.count', null));
-        $this->get('/recherches-effectifs?q=RIVIERA')->assertInertia(fn (Assert $page) => $page->has('requests', 1));
-        $this->get('/recherches-effectifs?q=plombier')->assertInertia(fn (Assert $page) => $page->has('requests', 0)->where('tabs.0.count', 1));
-        $this->get('/recherches-effectifs?statut=payee')->assertInertia(fn (Assert $page) => $page->has('requests', 0)->where('status', 'payee'));
+            ->where('requests.data.0.status', ['value' => 'recherche', 'label' => 'À traiter', 'tone' => 'a'])
+            ->where('requests.data.0.contractor', 'BATI-CI Construction')
+            ->where('requests.data.0.wanted', 2)
+            ->where('tabs.0.count', 41)
+            ->where('tabs.1.count', 3));
+        Http::assertSent(fn (ClientRequest $r) => $r->data() == ['status' => 'recherche', 'per_page' => '20']);
+    }
+
+    public function test_the_search_and_the_page_are_sent_to_the_api(): void
+    {
+        $this->fakeApi($this->staffing());
+
+        $this->get('/recherches-effectifs?statut=payee&q=riviera&page=2')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('status', 'payee')
+            ->where('search', 'riviera')
+            ->where('requests.page', 2)
+            ->where('requests.lastPage', 3)
+            ->where('requests.total', 41)
+            ->where('requests.from', 21)
+            ->where('requests.to', 21));
+        Http::assertSent(fn (ClientRequest $r) => $r->data() == ['status' => 'payee', 'search' => 'riviera', 'page' => '2', 'per_page' => '20']);
     }
 
     public function test_the_fiche_of_an_open_request_lists_the_workers_free_for_each_need(): void
@@ -112,7 +128,7 @@ class StaffingRequestsTest extends TestCase
             ->where('can.update', true));
     }
 
-    public function test_the_fiche_is_found_after_the_status_has_changed(): void
+    public function test_the_fiche_of_a_paid_request_shows_the_payment_and_no_candidate(): void
     {
         $this->fakeApi($this->staffing([
             'status' => ['value' => 'payee', 'label' => 'Réservation confirmée'], 'found' => 1,
@@ -121,7 +137,7 @@ class StaffingRequestsTest extends TestCase
             'installments' => [['id' => 'i1', 'sequence' => 1, 'label' => 'Semaine 1/1', 'due_date' => '2027-01-16', 'amount' => 98000, 'state' => ['value' => 'a_payer', 'label' => 'À payer'], 'paid_at' => null]],
         ]));
 
-        $this->get(self::PAGE.'?statut=recherche')->assertOk()->assertInertia(fn (Assert $page) => $page
+        $this->get(self::PAGE)->assertOk()->assertInertia(fn (Assert $page) => $page
             ->where('staffing.status.value', 'payee')
             ->where('staffing.lines.0.workers.0.status', ['label' => 'Réservé', 'tone' => 'g'])
             ->where('staffing.payment.amount', 50000)
