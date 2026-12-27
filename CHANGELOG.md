@@ -1,5 +1,8 @@
 # Journal des modifications
 
+## Candidatures « Devenir ouvrier » (site public) — 2026-12-27
+- Correctif : l’envoi d’une candidature affichait « Le service est momentanément indisponible ». Le pare-feu de l’hébergeur refusait les fichiers transmis à l’API sans en-tête `Authorization` ; le site y envoie désormais sa clé, en plus de `X-Landing-Key`.
+
 ## Corrections après relecture (API et Back Office) — 2026-12-27
 - Un métier refusé lors de la commande des devis n’est plus repris dans l’offre contractuelle : ses professionnels ne sont ni prévenus, ni relancés, et ne peuvent pas répondre ; il disparaît aussi des filtres du Back Office.
 - Recherches d’effectifs : liste paginée, recherche et nombre par statut dans l’API (`search`, `page`, `per_page`), et fiche `GET admin/staffing-requests/{id}`. L’API doit être mise en ligne avant le Back Office.
