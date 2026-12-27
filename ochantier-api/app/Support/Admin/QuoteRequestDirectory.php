@@ -221,7 +221,7 @@ class QuoteRequestDirectory
     /**
      * Demande et ligne du même chantier (autres corps de métier de la demande).
      *
-     * @return list<array{id: string, trade: string|null}>
+     * @return list<array{id: string, trade: string|null, refused: bool}>
      */
     public function siblings(QuoteRequestTrade $line): array
     {
@@ -229,6 +229,6 @@ class QuoteRequestDirectory
         $request = $line->quoteRequest;
 
         return $request->trades->reject(fn (QuoteRequestTrade $other) => $other->is($line))
-            ->map(fn (QuoteRequestTrade $other) => ['id' => $other->id, 'trade' => $other->trade?->label])->values()->all();
+            ->map(fn (QuoteRequestTrade $other) => ['id' => $other->id, 'trade' => $other->trade?->label, 'refused' => $other->status === QuoteRequestTradeStatus::Refuse])->values()->all();
     }
 }

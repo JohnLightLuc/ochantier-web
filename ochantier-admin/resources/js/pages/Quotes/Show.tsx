@@ -57,6 +57,7 @@ export default function QuoteShow({ quote: q, can }: QuoteShowProps) {
                                 {q.otherLines.map((l) => (
                                     <Link key={l.id} href={`/demandes-devis/${l.id}`} style={{ color: 'var(--c-primary)', fontWeight: 'var(--fw-semibold)' }}>
                                         {l.trade ?? 'Métier'}
+                                        {l.refused ? ' (refusé)' : ''}
                                     </Link>
                                 ))}
                             </div>
@@ -132,7 +133,7 @@ export default function QuoteShow({ quote: q, can }: QuoteShowProps) {
                             count={`${q.bids.length} reçue${q.bids.length > 1 ? 's' : ''}${q.status.value === 'ouverte' && q.bids.length > 3 ? ' · les 3 premières sont montrées au promoteur' : ''}`}
                             minWidth={900}
                             columns={['Professionnel', 'Visite proposée', 'Frais de visite', 'Frais de service', 'Total promoteur', 'Statut']}
-                            empty={{ icon: 'forum', title: 'Aucune proposition', text: 'Aucun professionnel n’a encore proposé de visite.' }}
+                            empty={{ icon: 'forum', title: 'Aucune proposition', text: refused ? 'Aucun professionnel n’avait proposé de visite avant le refus.' : 'Aucun professionnel n’a encore proposé de visite.' }}
                             rows={q.bids.map((b) => ({
                                 key: b.id,
                                 cells: [

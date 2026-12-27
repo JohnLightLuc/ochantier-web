@@ -132,6 +132,47 @@ class QuotesTest extends TestCase
                 ->where('header.crumbs.1.label', 'DV-2026-0012 · Électricien'));
     }
 
+    public function test_a_trade_refused_by_the_promoter_is_closed_and_shown_without_any_fee(): void
+    {
+        $refused = ['status' => ['value' => 'refuse', 'label' => 'Refusé'], 'selected' => null, 'bids_count' => 0];
+        $detail = $this->detail([...$refused, 'bids' => [], 'visit' => null]);
+        $detail['payment']['covers_trades'] = 1;
+        Http::fake([
+            self::API.'/quote-requests/'.self::ID => Http::response(['data' => $detail]),
+            self::API.'/quote-requests?*' => Http::response(['data' => [$this->row($refused)], 'meta' => [
+                'current_page' => 1, 'last_page' => 1, 'per_page' => 20, 'total' => 1,
+                'counts' => ['ouverte' => 0, 'devis_recu' => 1, 'refuse' => 2, 'expiree' => 0, 'annulee' => 0],
+                'trades' => [], 'cities' => [],
+            ]]),
+        ]);
+
+        $this->get('/demandes-devis?onglet=cloturees')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('quotes.data.0.status', ['value' => 'refuse', 'label' => 'Refusé', 'tone' => 'n'])
+            ->where('quotes.data.0.amount', null)
+            ->where('quotes.data.0.deadline', null)
+            ->where('tabs.3.count', 3)
+            ->where('kpis.received', 1)
+            ->where('filterOptions.statut', fn ($options) => collect($options)->contains(['value' => 'refuse', 'label' => 'Refusé'])));
+        Http::assertSent(fn (ClientRequest $r) => str_contains(urldecode($r->url()), 'status=devis_recu,refuse,expiree,annulee'));
+
+        $this->get('/demandes-devis/'.self::ID)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('quote.status.value', 'refuse')
+            ->where('quote.visitInfo', null)
+            ->where('quote.finance', [])
+            ->where('quote.payment', null));
+    }
+
+    public function test_the_fiche_marks_the_other_refused_trades(): void
+    {
+        $detail = $this->detail();
+        $detail['request']['other_lines'] = [['id' => 'l2', 'trade' => 'Plombier', 'refused' => true], ['id' => 'l3', 'trade' => 'Peintre']];
+        Http::fake([self::API.'/quote-requests/'.self::ID => Http::response(['data' => $detail])]);
+
+        $this->get('/demandes-devis/'.self::ID)->assertInertia(fn (Assert $page) => $page
+            ->where('quote.otherLines.0.refused', true)
+            ->where('quote.otherLines.1.refused', false));
+    }
+
     public function test_decisions_are_sent_to_the_api_and_a_refusal_becomes_an_error_notification(): void
     {
         Http::fake([
@@ -193,19 +234,6 @@ class QuotesTest extends TestCase
         $sent = fn (string $status) => fn (ClientRequest $r) => in_array($status, explode(',', $r->data()['status'] ?? ''), true);
         Http::assertSent($sent('refuse'));
         Http::assertSent($sent('visite_contestee'));
-    }
-
-    public function test_a_refused_line_does_not_show_the_payment_of_the_order(): void
-    {
-        $detail = $this->detail(['status' => ['value' => 'refuse', 'label' => 'Refusé'], 'selected' => null, 'visit' => null]);
-        $detail['bids'] = [];
-        Http::fake([self::API.'/quote-requests/'.self::ID => Http::response(['data' => $detail])]);
-
-        $this->get('/demandes-devis/'.self::ID)->assertOk()->assertInertia(fn (Assert $page) => $page
-            ->where('quote.status.value', 'refuse')
-            ->where('quote.payment', null)
-            ->where('quote.finance', [])
-            ->where('quote.visitInfo', null));
     }
 
     public function test_the_buttons_follow_the_admin_permissions(): void

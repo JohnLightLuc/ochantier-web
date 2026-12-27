@@ -57,6 +57,7 @@ class QuoteRequestAdminTest extends ContractorMarketTestCase
             ->assertOk()
             ->assertJsonPath('data.request.trades_count', 2)
             ->assertJsonPath('data.request.other_lines.0.trade', 'Plombier')
+            ->assertJsonPath('data.request.other_lines.0.refused', false)
             ->assertJsonPath('data.bids.0.contractor.name', 'Yao Serge Koffi')
             ->assertJsonPath('data.bids.0.service_fee_amount', 2500)
             ->assertJsonPath('data.bids.0.amount', 27500)
@@ -169,6 +170,8 @@ class QuoteRequestAdminTest extends ContractorMarketTestCase
             ->assertJsonPath('data.payment.covers_trades', 1)
             ->assertJsonPath('data.actions', ['extend' => false, 'cancel' => false, 'remind_promoter' => false, 'remind_contractor' => false, 'decide_visit' => false])
             ->assertJsonPath('data.timeline.0.what', 'a refusé ce corps de métier');
+        $this->asAdmin()->getJson('/api/v1/admin/quote-requests/'.$this->line($site, 'electricien')->id)
+            ->assertJsonPath('data.request.other_lines.0', ['id' => $refused->id, 'trade' => 'Plombier', 'refused' => true]);
     }
 
     public function test_only_authorised_admins_decide(): void

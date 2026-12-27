@@ -70,7 +70,7 @@ export type Quote = QuoteRow & {
     requestStatus: string | null;
     notes: string | null;
     tradesCount: number;
-    otherLines: { id: string; trade: string | null }[];
+    otherLines: { id: string; trade: string | null; refused: boolean }[];
     deadlineIso: string | null;
     submittedAt: string | null;
     orderedAt: string | null;

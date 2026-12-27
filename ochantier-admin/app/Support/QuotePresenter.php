@@ -88,7 +88,7 @@ class QuotePresenter
             'requestStatus' => $q['request']['status']['label'] ?? null,
             'notes' => $q['request']['notes'],
             'tradesCount' => (int) $q['request']['trades_count'],
-            'otherLines' => $q['request']['other_lines'],
+            'otherLines' => array_map(fn (array $l): array => ['id' => $l['id'], 'trade' => $l['trade'], 'refused' => (bool) ($l['refused'] ?? false)], $q['request']['other_lines']),
             'deadlineIso' => $q['response_deadline'] ? Carbon::parse($q['response_deadline'])->toDateString() : null,
             'submittedAt' => self::date($q['submitted_at']),
             'orderedAt' => self::date($q['request']['ordered_at']),
