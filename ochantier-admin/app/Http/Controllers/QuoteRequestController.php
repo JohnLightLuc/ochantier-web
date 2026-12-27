@@ -25,8 +25,8 @@ class QuoteRequestController extends Controller
      */
     public const TABS = [
         'ouvertes' => ['Ouvertes', 'inbox', ['ouverte']],
-        'en-cours' => ['En cours', 'autorenew', ['visite_programmee', 'report_propose', 'devis_en_preparation', 'devis_envoye']],
-        'cloturees' => ['Clôturées', 'inventory_2', ['devis_recu', 'expiree', 'annulee']],
+        'en-cours' => ['En cours', 'autorenew', ['visite_programmee', 'report_propose', 'visite_contestee', 'devis_en_preparation', 'devis_envoye']],
+        'cloturees' => ['Clôturées', 'inventory_2', ['devis_recu', 'refuse', 'expiree', 'annulee']],
     ];
 
     /**
@@ -38,8 +38,8 @@ class QuoteRequestController extends Controller
      * Libellés des statuts affichés (filtre « Statut »).
      */
     private const STATUS_LABELS = [
-        'ouverte' => 'Ouverte', 'visite_programmee' => 'Visite programmée', 'report_propose' => 'Report de visite proposé', 'devis_en_preparation' => 'Devis en préparation',
-        'devis_envoye' => 'Devis envoyé', 'devis_recu' => 'Devis reçu', 'expiree' => 'Expirée', 'annulee' => 'Annulée',
+        'ouverte' => 'Ouverte', 'visite_programmee' => 'Visite programmée', 'report_propose' => 'Report de visite proposé', 'visite_contestee' => 'Visite contestée', 'devis_en_preparation' => 'Devis en préparation',
+        'devis_envoye' => 'Devis envoyé', 'devis_recu' => 'Devis reçu', 'refuse' => 'Refusé', 'expiree' => 'Expirée', 'annulee' => 'Annulée',
     ];
 
     private const FILTER_KEYS = ['q', 'metier', 'ville', 'statut', 'onglet', 'page'];
