@@ -1,13 +1,27 @@
 # Journal des modifications
 
+## Choix des ouvriers d’une recherche d’effectifs (API et Back Office) — 2026-12-27
+- API : `GET admin/staffing-requests/{id}/candidates`, ouvriers validés, disponibles, du métier et libres sur toute la période, pour chaque besoin.
+- API : l’offre avec des ouvriers choisis est refusée en entier si l’un d’eux ne remplit pas ces conditions, est répété ou inconnu, ou si l’effectif demandé est dépassé.
+- Back Office : la fiche ne propose plus que les ouvriers libres sur la période. L’API doit être mise en ligne avant le Back Office.
+
+## Recherches d’effectifs (Back Office) — 2026-12-27
+- Nouveau module « Recherches d’effectifs » : demandes d’ouvriers des professionnels O’CHANTIER PRO, par statut, la file à traiter d’abord.
+- Fiche : besoins par métier, conditions, acompte et échéances du solde ; envoi de l’offre avec les ouvriers contactés, ou par recherche automatique.
+
+## Demandes de devis (Back Office) — 2026-12-27
+- Statut « Refusé » dans le filtre et l’onglet « Clôturées » ; statut « Visite contestée » dans le filtre et l’onglet « En cours ».
+- Fiche d’un corps de métier refusé : textes adaptés, et le paiement de la commande, qui ne le couvre pas, n’y figure plus.
+- La fiche signale les autres métiers refusés de la demande (champ `refused` de `other_lines` dans l’API).
+
 ## Commande partielle des devis (API) — 2026-12-26
 - Le promoteur peut refuser un ou plusieurs corps de métier au moment de commander ses devis (`refused_trade_ids`), même sans offre reçue. Le refus est définitif pour la demande et le paiement ne couvre que les métiers choisis.
 - Nouveau statut de métier « Refusé » : offres en attente non retenues, professionnels prévenus avec un message propre, demande « Devis reçu » dès que les métiers commandés ont leur devis.
 - `ready_to_order` et l’action « Choisir les offres de devis » s’activent dès qu’un métier a une offre ; nouveaux champs `refusable` et `refused_trades_count`.
 - Back Office (API) : statut « Refusé » dans la liste, les filtres et la fiche des demandes de devis.
+- Correctif : une demande de devis ne peut plus être annulée pendant le paiement de sa commande (l’argent était encaissé sans commande).
 - Correctif : une offre envoyée pendant la commande ne peut plus arriver sur une demande déjà commandée.
 - Migration à exécuter avant la mise en ligne : `2026_12_26_000100_add_refused_status_to_quote_request_trades`.
-- Back Office (console) : métiers « Refusé » dans l’onglet Clôturées, le filtre et la fiche des demandes de devis. L’API doit être mise en ligne avant la console.
 
 ## O’CHANTIER PRO — 2026-11-16
 - Ajout des modules Entrepreneurs / Techniciens, Demandes de devis, Offres contractuelles.

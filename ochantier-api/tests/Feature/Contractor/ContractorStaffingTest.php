@@ -9,20 +9,26 @@ use App\Enums\PaymentTransactionPurpose;
 use App\Enums\PaymentTransactionStatus;
 use App\Enums\StaffingRequestStatus;
 use App\Enums\TransactionStatusSource;
+use App\Enums\WorkerVerificationStatus;
 use App\Models\Admin;
 use App\Models\Assignment;
+use App\Models\Commune;
 use App\Models\Notification;
 use App\Models\Offer;
 use App\Models\PaymentMethod;
 use App\Models\PaymentOperator;
 use App\Models\PaymentTransaction;
 use App\Models\StaffingRequest;
+use App\Models\Worker;
 use App\Support\Auth\AdminSessions;
 use App\Support\Auth\DeviceContext;
 use App\Support\Contractor\ContractorPayments;
+use App\Support\Contractor\ContractorTeam;
 use App\Support\Payments\GatewayResult;
 use App\Support\Payments\PaymentHolds;
+use Carbon\CarbonImmutable;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class ContractorStaffingTest extends ContractorMarketTestCase
 {
@@ -169,6 +175,123 @@ class ContractorStaffingTest extends ContractorMarketTestCase
             ->assertJsonPath('data.lines.0.workers.0.name', 'Bamba Seydou')
             ->assertJsonPath('data.banner.title', 'Proposition complète');
         $this->assertNotSame($first->id, $line->workers()->sole()->worker_id);
+    }
+
+    public function test_the_back_office_lists_the_workers_really_free_for_each_need(): void
+    {
+        $far = $this->worker('Touré Ali', 'macon', 23600);
+        $far->update(['residence_commune_id' => Commune::query()->where('city_id', '!=', Commune::query()->where('name', 'Cocody')->value('city_id'))->value('id'), 'rating_avg' => 5]);
+        $local = $this->worker('Yao Koffi', 'macon', 20000);
+        $best = $this->worker('Bamba Seydou', 'macon', 22000);
+        $best->update(['rating_avg' => 4.9]);
+        $this->assignedElsewhere($this->worker('Koné Moussa', 'macon', 20000));
+        $this->worker('Ali Ouattara', 'macon', 20000, AvailabilityStatus::Indisponible);
+        $this->worker('Serge Aka', 'macon', 20000, status: WorkerVerificationStatus::Soumis);
+        $plumber = $this->worker('Yao Konan', 'plombier', 18200);
+        $id = $this->publish()->json('data.id');
+
+        $this->asAdmin();
+        $data = $this->getJson("/api/v1/admin/staffing-requests/{$id}/candidates")->assertOk()->json('data');
+
+        $lines = collect($data)->keyBy('trade.code');
+        $this->assertSame([$best->id, $local->id, $far->id], array_column($lines['macon']['workers'], 'id'));
+        $this->assertSame(3, $lines['macon']['total']);
+        $this->assertSame([$plumber->id], array_column($lines['plombier']['workers'], 'id'));
+        $this->assertSame(StaffingRequest::query()->findOrFail($id)->lines()->where('trade_id', $this->trade('macon'))->value('id'), $lines['macon']['line_id']);
+        $this->assertSame('Bamba Seydou', $lines['macon']['workers'][0]['full_name']);
+        $this->assertSame(22000, $lines['macon']['workers'][0]['daily_rate']);
+        $this->assertSame('Cocody', $lines['macon']['workers'][0]['commune']['name']);
+        $this->assertNotNull($lines['macon']['workers'][0]['phone']);
+    }
+
+    public function test_the_free_workers_are_only_listed_for_an_open_search_and_with_both_rights(): void
+    {
+        $id = $this->offered();
+
+        $this->asAdmin();
+        $this->getJson("/api/v1/admin/staffing-requests/{$id}/candidates")->assertUnprocessable()->assertJsonPath('errors.staffing_request.0', 'Cette recherche n’attend plus d’offre.');
+        $this->getJson('/api/v1/admin/staffing-requests/01a1f40c-0000-7000-8000-0000000000ff/candidates')->assertNotFound();
+
+        $this->asAdmin('support');
+        $this->getJson("/api/v1/admin/staffing-requests/{$id}/candidates")->assertForbidden();
+    }
+
+    #[DataProvider('unsuitableWorkers')]
+    public function test_an_unsuitable_worker_cannot_be_chosen(string $trade, AvailabilityStatus $availability, WorkerVerificationStatus $status): void
+    {
+        $worker = $this->worker('Yao Koffi', $trade, 20000, $availability, $status);
+
+        $this->assertChoiceRefused(fn (string $line) => [['line_id' => $line, 'worker_id' => $worker->id]], 'Yao Koffi ne peut pas être proposé : dossier non validé, ouvrier indisponible ou d’un autre métier.');
+    }
+
+    /**
+     * @return array<string, array{string, AvailabilityStatus, WorkerVerificationStatus}>
+     */
+    public static function unsuitableWorkers(): array
+    {
+        return [
+            'autre métier' => ['plombier', AvailabilityStatus::Disponible, WorkerVerificationStatus::Valide],
+            'dossier non validé' => ['macon', AvailabilityStatus::Disponible, WorkerVerificationStatus::Soumis],
+            'indisponible' => ['macon', AvailabilityStatus::Indisponible, WorkerVerificationStatus::Valide],
+        ];
+    }
+
+    public function test_a_worker_assigned_on_the_period_cannot_be_chosen(): void
+    {
+        $worker = $this->worker('Yao Koffi', 'macon', 20000);
+        $this->assignedElsewhere($worker);
+
+        $this->assertChoiceRefused(fn (string $line) => [['line_id' => $line, 'worker_id' => $worker->id]], 'Yao Koffi est déjà affecté sur cette période.');
+    }
+
+    public function test_an_unknown_worker_or_need_is_refused_instead_of_being_ignored(): void
+    {
+        $unknown = '01a1f40c-0000-7000-8000-0000000000ff';
+        $worker = $this->worker('Yao Koffi', 'macon', 20000);
+
+        $this->assertChoiceRefused(fn (string $line) => [['line_id' => $line, 'worker_id' => $worker->id], ['line_id' => $line, 'worker_id' => $unknown]], 'Un des ouvriers choisis est introuvable.');
+        $this->assertChoiceRefused(fn (string $line) => [['line_id' => $unknown, 'worker_id' => $worker->id]], 'Un des besoins indiqués n’appartient pas à cette recherche.');
+    }
+
+    public function test_a_choice_cannot_exceed_the_headcount_nor_repeat_a_worker(): void
+    {
+        $workers = [$this->worker('Yao Koffi', 'macon', 20000), $this->worker('Bamba Seydou', 'macon', 22000), $this->worker('Touré Ali', 'macon', 22000)];
+
+        $this->assertChoiceRefused(fn (string $line) => array_map(fn ($worker) => ['line_id' => $line, 'worker_id' => $worker->id], $workers), 'Trop d’ouvriers choisis pour le métier Maçon : 2 au plus.');
+        $this->assertChoiceRefused(fn (string $line) => array_fill(0, 2, ['line_id' => $line, 'worker_id' => $workers[0]->id]), 'Un même ouvrier ne peut pas être proposé deux fois.');
+    }
+
+    /**
+     * Le choix d’ouvriers est refusé avec ce message pour une recherche de 2 maçons, qui reste ouverte et sans ouvrier.
+     *
+     * @param  callable(string): list<array{line_id: string, worker_id: string}>  $workers
+     */
+    private function assertChoiceRefused(callable $workers, string $message): void
+    {
+        $this->asContractor();
+        $id = $this->publish(['start_date' => $this->day(10), 'days' => 7, 'lines' => [['trade_id' => $this->trade('macon'), 'headcount' => 2, 'daily_rate' => 20000]]])->assertCreated()->json('data.id');
+        $line = StaffingRequest::query()->findOrFail($id)->lines()->sole();
+
+        $this->asAdmin();
+        $this->postJson("/api/v1/admin/staffing-requests/{$id}/offer", ['workers' => $workers($line->id)])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.workers.0', $message);
+        $this->assertSame(StaffingRequestStatus::Recherche, StaffingRequest::query()->findOrFail($id)->status);
+        $this->assertSame(0, $line->workers()->count());
+    }
+
+    /**
+     * Affecte l’ouvrier à l’équipe du chantier, du 12e au 14e jour.
+     */
+    private function assignedElsewhere(Worker $worker): void
+    {
+        app(ContractorTeam::class)->createAssignment($this->contractor, $this->offer->site, $this->user, $worker, 'Maçon', 20000, CarbonImmutable::parse($this->day(12)), CarbonImmutable::parse($this->day(14)));
+    }
+
+    private function asAdmin(string $role = 'operations'): void
+    {
+        $admin = Admin::factory()->role($role)->create();
+        $this->withAccessToken(app(AdminSessions::class)->open($admin, new DeviceContext('Chrome', null, 'web', null, '127.0.0.1', 'phpunit'))->accessToken);
     }
 
     public function test_a_deposit_awaiting_validation_is_applied_once_the_provider_confirms_it(): void

@@ -29,6 +29,7 @@ use App\Support\Payments\PaymentHolds;
 use App\Support\PhoneNumber;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -143,24 +144,45 @@ class QuoteRequests
      */
     public function cancel(Site $site, Model $author, ?string $reason = null): void
     {
-        $request = $this->current($site);
+        $request = $this->current($site) ?? throw $this->notCancellable();
 
-        if ($request?->status !== QuoteRequestStatus::Recherche) {
-            throw ValidationException::withMessages(['quote_request' => 'Seule une demande de devis en recherche peut être annulée.']);
-        }
+        $bids = DB::transaction(function () use ($site, $request, $author): Collection {
+            // L’annulation prend la même retenue que le paiement de la commande : l’un exclut l’autre, même
+            // simultanés. Sans cela, un paiement en attente serait encaissé pour une demande annulée.
+            $holds = app(PaymentHolds::class);
+            $holder = $holds->holder($request->getMorphClass(), (string) $request->getKey(), 'annulation');
 
-        $bids = QuoteBid::query()->with('contractor.user')->whereHas('quoteRequestTrade', fn ($query) => $query->where('quote_request_id', $request->getKey()))
-            ->where('status', QuoteBidStatus::Proposee->value)->get();
+            try {
+                $holds->acquire([['quote_request', (string) $request->getKey()]], $holder);
+            } catch (HttpResponseException) {
+                throw ValidationException::withMessages(['quote_request' => 'La commande des devis est en cours de paiement : attendez quelques minutes avant d’annuler la demande.']);
+            }
 
-        DB::transaction(function () use ($site, $request, $author, $bids): void {
-            $request->update(['status' => QuoteRequestStatus::Annule, 'cancelled_at' => now()]);
+            $locked = QuoteRequest::query()->lockForUpdate()->findOrFail($request->getKey());
+
+            if ($locked->status !== QuoteRequestStatus::Recherche) {
+                throw $this->notCancellable();
+            }
+
+            $bids = QuoteBid::query()->with('contractor.user')->whereHas('quoteRequestTrade', fn ($query) => $query->where('quote_request_id', $locked->getKey()))
+                ->where('status', QuoteBidStatus::Proposee->value)->get();
+
+            $locked->update(['status' => QuoteRequestStatus::Annule, 'cancelled_at' => now()]);
             QuoteBid::query()->whereKey($bids->modelKeys())->update(['status' => QuoteBidStatus::NonRetenue->value]);
             $this->moveSite($site, SiteStatus::Brouillon, $author);
+            $holds->release($holder);
+
+            return $bids;
         });
 
         foreach ($bids as $bid) {
             app(ContractorNotifier::class)->proposalEvent($bid, 'proposal.not_retained', 'Demande de devis annulée', $site->label.($reason ? ' : demande annulée par O’CHANTIER. '.$reason : ' : le promoteur a annulé sa demande de devis.'));
         }
+    }
+
+    private function notCancellable(): ValidationException
+    {
+        return ValidationException::withMessages(['quote_request' => 'Seule une demande de devis en recherche peut être annulée.']);
     }
 
     /**

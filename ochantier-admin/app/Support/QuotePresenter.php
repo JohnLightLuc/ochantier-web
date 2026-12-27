@@ -77,9 +77,9 @@ class QuotePresenter
     public static function quote(array $q): array
     {
         $visit = $q['visit'];
-        $payment = $q['payment'];
+        // Un métier refusé n’est pas couvert par le paiement de la commande.
+        $payment = $q['status']['value'] === 'refuse' ? null : $q['payment'];
         $selected = collect($q['bids'])->firstWhere('is_selected', true);
-        $refused = $q['status']['value'] === 'refuse';
         $money = fn (?int $amount): ?string => $amount === null ? null : number_format($amount, 0, ',', ' ').' FCFA';
 
         return [
@@ -140,11 +140,7 @@ class QuotePresenter
                 'status' => ['label' => $payment['status']['label'], 'tone' => self::PAYMENT_TONES[$payment['status']['value']] ?? 'n'],
                 'amount' => $money($payment['amount']),
                 'paidAt' => self::date($payment['completed_at']),
-                'shared' => match (true) {
-                    $refused => 'Autres métiers de la demande, sans celui-ci',
-                    $payment['covers_trades'] > 1 => 'Commande groupée de '.$payment['covers_trades'].' métiers',
-                    default => null,
-                },
+                'shared' => $payment['covers_trades'] > 1 ? 'Commande groupée de '.$payment['covers_trades'].' métiers' : null,
             ] : null,
             'versions' => array_map(fn (array $v): array => [
                 'id' => $v['id'],

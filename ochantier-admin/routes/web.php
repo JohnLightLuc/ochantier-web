@@ -42,6 +42,7 @@ use App\Http\Controllers\SalesRankingController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SiteController;
 use App\Http\Controllers\SiteDecisionController;
+use App\Http\Controllers\StaffingRequestController;
 use App\Http\Controllers\SubscriptionController;
 use App\Http\Controllers\WorkerController;
 use App\Http\Controllers\WorkerFormController;
@@ -297,6 +298,14 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
         Route::delete('/derogations/{derogation}', [MatchingController::class, 'revokeDerogation'])->whereUuid('derogation')->name('derogation.revoke');
         Route::get('/besoins/{offer}', [MatchingController::class, 'show'])->whereUuid('offer')->name('show');
         Route::get('/{rest}', [MatchingController::class, 'legacy'])->where('rest', '.*')->name('legacy');
+    });
+
+    // Recherches d’effectifs (O’CHANTIER PRO) : données de l’API (api/v1/admin/staffing-requests). Liste par statut,
+    // fiche et envoi de l’offre d’ouvriers.
+    Route::prefix('recherches-effectifs')->name('staffing.')->group(function () {
+        Route::get('/', [StaffingRequestController::class, 'index'])->name('index');
+        Route::get('/{staffing}', [StaffingRequestController::class, 'show'])->whereUuid('staffing')->name('show');
+        Route::post('/{staffing}/offre', [StaffingRequestController::class, 'offer'])->whereUuid('staffing')->name('offer');
     });
 
     // Affectations : données de l’API (api/v1/admin/assignments). Liste, fiche, accord de l’ouvrier et indisponibilité.

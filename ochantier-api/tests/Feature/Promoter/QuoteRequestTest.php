@@ -375,6 +375,50 @@ class QuoteRequestTest extends PromoterTestCase
         $this->assertSame(SiteStatus::Devis, Site::query()->sole()->status);
     }
 
+    public function test_a_quote_request_is_not_cancelled_while_its_order_is_being_paid(): void
+    {
+        $site = $this->quoteRequest(['macon']);
+        $mason = $this->bid($this->line($site, 'macon'), 'Kouamé Koffi', 25000, 4.9);
+
+        $id = $this->postJson('/api/v1/promoter/payments', [...$this->payment([$mason->id]), 'phone_number' => '0712341111'])
+            ->assertCreated()
+            ->assertJsonPath('data.status.value', 'en_attente')
+            ->json('data.id');
+
+        $this->deleteJson("/api/v1/promoter/sites/{$site['id']}/quote-request")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['quote_request' => 'La commande des devis est en cours de paiement']);
+        $this->assertSame(QuoteRequestStatus::Recherche, QuoteRequest::query()->sole()->status);
+        $this->assertSame(QuoteBidStatus::Proposee, $mason->refresh()->status);
+        $this->assertSame(SiteStatus::Devis, Site::query()->sole()->status);
+
+        // Le paiement confirmé ensuite passe bien la commande.
+        $this->travel(2)->minutes();
+        $this->artisan('ochantier:reconcile-payments')->assertSuccessful();
+        $this->artisan('ochantier:reconcile-payments')->assertSuccessful();
+
+        $transaction = PaymentTransaction::query()->findOrFail($id);
+        $this->assertSame('reussie', $transaction->status->value);
+        $this->assertArrayNotHasKey('settlement', $transaction->metadata);
+        $this->assertSame(QuoteRequestStatus::Commande, QuoteRequest::query()->sole()->status);
+    }
+
+    public function test_a_quote_request_can_be_cancelled_after_a_failed_payment(): void
+    {
+        $site = $this->quoteRequest(['macon']);
+        $mason = $this->bid($this->line($site, 'macon'), 'Kouamé Koffi', 25000, 4.9);
+
+        $this->postJson('/api/v1/promoter/payments', [...$this->payment([$mason->id]), 'phone_number' => '0712340000'])->assertJsonPath('data.status.value', 'echouee');
+
+        $this->deleteJson("/api/v1/promoter/sites/{$site['id']}/quote-request")->assertOk();
+        $this->assertSame(QuoteRequestStatus::Annule, QuoteRequest::query()->sole()->status);
+        $this->assertSame(QuoteBidStatus::NonRetenue, $mason->refresh()->status);
+        $this->assertSame(0, DB::table('payment_holds')->count());
+
+        // Une seconde annulation ne change plus rien.
+        $this->deleteJson("/api/v1/promoter/sites/{$site['id']}/quote-request")->assertJsonValidationErrors(['quote_request']);
+    }
+
     public function test_the_simulator_sends_technician_offers(): void
     {
         $site = $this->quoteRequest(['macon']);

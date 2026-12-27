@@ -108,7 +108,7 @@ class QuotesTest extends TestCase
         Http::assertSent(function (ClientRequest $request) {
             parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
 
-            return $query === ['search' => 'riviera', 'trade' => 'electricien', 'city_id' => 'ci1', 'status' => 'visite_programmee,report_propose,devis_en_preparation,devis_envoye', 'per_page' => '20'];
+            return $query === ['search' => 'riviera', 'trade' => 'electricien', 'city_id' => 'ci1', 'status' => 'visite_programmee,report_propose,visite_contestee,devis_en_preparation,devis_envoye', 'per_page' => '20'];
         });
     }
 
@@ -159,7 +159,7 @@ class QuotesTest extends TestCase
             ->where('quote.status.value', 'refuse')
             ->where('quote.visitInfo', null)
             ->where('quote.finance', [])
-            ->where('quote.payment.shared', 'Autres métiers de la demande, sans celui-ci'));
+            ->where('quote.payment', null));
     }
 
     public function test_the_fiche_marks_the_other_refused_trades(): void
@@ -214,6 +214,26 @@ class QuotesTest extends TestCase
         $this->from($page)->post($page.'/visite', ['decision' => 'annuler', 'reason' => '  Le professionnel reconnaît ne pas être venu.  '])
             ->assertSessionHas('inertia.flash_data.toast', 'Visite annulée : le professionnel doit la refaire.');
         Http::assertSent(fn (ClientRequest $r) => str_ends_with($r->url(), '/visit-decision') && $r->data() === ['decision' => 'annuler', 'reason' => 'Le professionnel reconnaît ne pas être venu.']);
+    }
+
+    public function test_refused_and_contested_lines_belong_to_a_tab_and_to_the_status_filter(): void
+    {
+        Http::fake([self::API.'/quote-requests*' => Http::response(['data' => [$this->row(['status' => ['value' => 'refuse', 'label' => 'Refusé'], 'selected' => null])], 'meta' => [
+            'current_page' => 1, 'last_page' => 1, 'per_page' => 20, 'total' => 1,
+            'counts' => ['ouverte' => 0, 'visite_contestee' => 2, 'devis_recu' => 1, 'refuse' => 3], 'trades' => [], 'cities' => [],
+        ]])]);
+
+        $this->get('/demandes-devis?onglet=cloturees')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('quotes.data.0.status', ['value' => 'refuse', 'label' => 'Refusé', 'tone' => 'n'])
+            ->where('tabs.2.count', 2)
+            ->where('tabs.3.count', 4)
+            ->where('kpis.inProgress', 2)
+            ->where('filterOptions.statut', fn ($options) => collect($options)->pluck('label', 'value')->only(['refuse', 'visite_contestee'])->all() === ['visite_contestee' => 'Visite contestée', 'refuse' => 'Refusé']));
+        $this->get('/demandes-devis?onglet=en-cours')->assertOk();
+
+        $sent = fn (string $status) => fn (ClientRequest $r) => in_array($status, explode(',', $r->data()['status'] ?? ''), true);
+        Http::assertSent($sent('refuse'));
+        Http::assertSent($sent('visite_contestee'));
     }
 
     public function test_the_buttons_follow_the_admin_permissions(): void
