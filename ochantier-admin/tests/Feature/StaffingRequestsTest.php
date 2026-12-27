@@ -76,11 +76,12 @@ class StaffingRequestsTest extends TestCase
     private function fakeApi(array $staffing): void
     {
         Http::fake([
+            self::API.'/staffing-requests/*/candidates' => Http::response(['data' => [[
+                'line_id' => self::LINE, 'trade' => ['id' => 't1', 'code' => 'macon', 'label' => 'Maçon'], 'headcount' => 2, 'daily_rate' => 20000, 'total' => 1,
+                'workers' => [['id' => self::WORKER, 'reference' => 'OUV-0001', 'full_name' => 'Yao Koffi', 'phone' => '+225 07 12 34 56 78', 'daily_rate' => 22000, 'rating' => ['average' => 4.5, 'count' => 3], 'commune' => ['id' => 'co1', 'name' => 'Cocody']]],
+            ]]]),
             self::API.'/staffing-requests/*' => Http::response(['message' => 'Offre envoyée à l’entrepreneur.', 'data' => []]),
             self::API.'/staffing-requests?*' => fn (ClientRequest $r) => Http::response(['data' => $r->data()['status'] === $staffing['status']['value'] ? [$staffing] : [], 'meta' => []]),
-            self::API.'/workers?*' => Http::response(['data' => [[
-                'id' => self::WORKER, 'reference' => 'OUV-0001', 'full_name' => 'Yao Koffi', 'phone' => '+225 07 12 34 56 78', 'daily_rate' => 22000, 'rating' => ['average' => 4.5, 'count' => 3], 'commune' => ['id' => 'co1', 'name' => 'Cocody'],
-            ]], 'meta' => ['total' => 1]]),
         ]);
     }
 
@@ -100,17 +101,15 @@ class StaffingRequestsTest extends TestCase
         $this->get('/recherches-effectifs?statut=payee')->assertInertia(fn (Assert $page) => $page->has('requests', 0)->where('status', 'payee'));
     }
 
-    public function test_the_fiche_of_an_open_request_lists_the_available_workers_of_each_trade(): void
+    public function test_the_fiche_of_an_open_request_lists_the_workers_free_for_each_need(): void
     {
         $this->fakeApi($this->staffing());
 
         $this->get(self::PAGE)->assertOk()->assertInertia(fn (Assert $page) => $page->component('Staffing/Show')
             ->where('staffing.lines.0.rate', 20000)
-            ->where('candidates.t1.total', 1)
-            ->where('candidates.t1.workers.0', ['id' => self::WORKER, 'name' => 'Yao Koffi', 'reference' => 'OUV-0001', 'phone' => '+225 07 12 34 56 78', 'commune' => 'Cocody', 'rating' => 4.5, 'rate' => 22000])
+            ->where('candidates.'.self::LINE.'.total', 1)
+            ->where('candidates.'.self::LINE.'.workers.0', ['id' => self::WORKER, 'name' => 'Yao Koffi', 'reference' => 'OUV-0001', 'phone' => '+225 07 12 34 56 78', 'commune' => 'Cocody', 'rating' => 4.5, 'rate' => 22000])
             ->where('can.update', true));
-
-        Http::assertSent(fn (ClientRequest $r) => str_contains($r->url(), '/workers?') && $r->data()['trade_id'] === 't1' && $r->data()['status'] === 'valide' && $r->data()['availability'] === 'disponible');
     }
 
     public function test_the_fiche_is_found_after_the_status_has_changed(): void
@@ -168,6 +167,6 @@ class StaffingRequestsTest extends TestCase
         $this->fakeApi($this->staffing());
 
         $this->get(self::PAGE)->assertInertia(fn (Assert $page) => $page->where('can.update', false)->where('candidates', null));
-        Http::assertNotSent(fn (ClientRequest $r) => str_contains($r->url(), '/workers'));
+        Http::assertNotSent(fn (ClientRequest $r) => str_ends_with($r->url(), '/candidates'));
     }
 }

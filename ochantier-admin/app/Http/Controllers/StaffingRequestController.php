@@ -33,8 +33,6 @@ class StaffingRequestController extends Controller
      */
     private const API_LIMIT = 200;
 
-    private const CANDIDATES = 100;
-
     public function __construct(private AdminApi $api) {}
 
     public function index(Request $request): Response
@@ -67,7 +65,7 @@ class StaffingRequestController extends Controller
 
         return Inertia::render('Staffing/Show', [
             'staffing' => $view,
-            'candidates' => $choosing ? $this->candidates($data['lines']) : null,
+            'candidates' => $choosing ? $this->candidates($data['id']) : null,
             'can' => ['update' => $canUpdate],
             'header' => $this->header('Recherche d’effectifs', '', [['Recherches d’effectifs', '/recherches-effectifs'], [$view['reference']]]),
         ]);
@@ -126,22 +124,15 @@ class StaffingRequestController extends Controller
     }
 
     /**
-     * Ouvriers validés et disponibles de chaque métier demandé, les mieux notés d’abord. Une affectation déjà prévue
-     * sur la période est refusée par l’API à l’envoi.
+     * Ouvriers validés, disponibles et libres sur la période, pour chaque besoin.
      *
-     * @param  list<array<string, mixed>>  $lines
-     * @return array<string, array{workers: list<array<string, mixed>>, total: int}> Métier => ouvriers.
+     * @return array<string, array{workers: list<array<string, mixed>>, total: int}> Besoin => ouvriers.
      */
-    private function candidates(array $lines): array
+    private function candidates(string $id): array
     {
-        $candidates = [];
-
-        foreach (array_unique(array_column(array_column($lines, 'trade'), 'id')) as $trade) {
-            $response = $this->api->get('workers', ['trade_id' => $trade, 'status' => 'valide', 'availability' => 'disponible', 'sort' => 'rating', 'direction' => 'desc', 'per_page' => self::CANDIDATES]);
-            $candidates[$trade] = ['workers' => array_map(StaffingPresenter::candidate(...), $response->json('data')), 'total' => (int) $response->json('meta.total')];
-        }
-
-        return $candidates;
+        return collect($this->api->get("staffing-requests/{$id}/candidates")->json('data'))
+            ->mapWithKeys(fn (array $line): array => [$line['line_id'] => ['workers' => array_map(StaffingPresenter::candidate(...), $line['workers']), 'total' => (int) $line['total']]])
+            ->all();
     }
 
     private function status(Request $request): ?string

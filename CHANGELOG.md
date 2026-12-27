@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## Choix des ouvriers d’une recherche d’effectifs (API et Back Office) — 2026-12-27
+- API : `GET admin/staffing-requests/{id}/candidates`, ouvriers validés, disponibles, du métier et libres sur toute la période, pour chaque besoin.
+- API : l’offre avec des ouvriers choisis est refusée en entier si l’un d’eux ne remplit pas ces conditions, est répété ou inconnu, ou si l’effectif demandé est dépassé.
+- Back Office : la fiche ne propose plus que les ouvriers libres sur la période. L’API doit être mise en ligne avant le Back Office.
+
 ## Recherches d’effectifs (Back Office) — 2026-12-27
 - Nouveau module « Recherches d’effectifs » : demandes d’ouvriers des professionnels O’CHANTIER PRO, par statut, la file à traiter d’abord.
 - Fiche : besoins par métier, conditions, acompte et échéances du solde ; envoi de l’offre avec les ouvriers contactés, ou par recherche automatique.

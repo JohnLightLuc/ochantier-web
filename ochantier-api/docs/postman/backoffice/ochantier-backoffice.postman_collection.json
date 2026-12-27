@@ -5737,6 +5737,44 @@
           "response": []
         },
         {
+          "id": "5c0e7c52-6d2b-5b0e-9a55-3f0a7be1c4d7",
+          "name": "Ouvriers proposables",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut 200, 404 ou 422', () => pm.expect(pm.response.code).to.be.oneOf([200, 404, 422]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/admin/staffing-requests/{{admin_staffing_request_id}}/candidates",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin",
+                "staffing-requests",
+                "{{admin_staffing_request_id}}",
+                "candidates"
+              ]
+            },
+            "description": "Pour chaque besoin (`line_id`) d’une recherche ouverte : ouvriers validés, disponibles, du métier et libres sur toute la période, ceux de la ville du chantier d’abord, puis par note (100 au plus ; `total` les compte tous). Une recherche qui n’attend plus d’offre répond 422.\n\nPermissions : `missions.update` et `workers.read`."
+          },
+          "response": []
+        },
+        {
           "id": "0a48fe7a-9f9e-5dc5-bc56-45e86a7af4d0",
           "name": "Constituer l’offre d’ouvriers",
           "event": [
@@ -5774,7 +5812,7 @@
                 "offer"
               ]
             },
-            "description": "Constitue l’offre envoyée à l’entrepreneur : sans corps, recherche automatique (ouvriers validés, disponibles, libres sur la période) ; avec `workers` ([{`line_id`, `worker_id`}]), les ouvriers contactés par l’équipe. L’entrepreneur est notifié. Sans ouvrier trouvé, la recherche reste ouverte. Journal d’audit : `staffing.offer_built`.\n\nPermission : `missions.update`.",
+            "description": "Constitue l’offre envoyée à l’entrepreneur : sans corps, recherche automatique (ouvriers validés, disponibles, libres sur la période) ; avec `workers` ([{`line_id`, `worker_id`}]), les ouvriers contactés par l’équipe ; le choix est refusé en entier (422) si un ouvrier n’est pas validé, disponible, du métier et libre sur la période, s’il est répété, ou si l’effectif demandé est dépassé. L’entrepreneur est notifié. Sans ouvrier trouvé, la recherche reste ouverte. Journal d’audit : `staffing.offer_built`.\n\nPermission : `missions.update`.",
             "body": {
               "mode": "raw",
               "raw": "{}",
