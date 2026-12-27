@@ -28,37 +28,38 @@ class StaffingRequestController extends Controller
         'annulee' => ['Annulées', 'block'],
     ];
 
-    /**
-     * Nombre maximum de recherches renvoyées par l’API pour un statut.
-     */
-    private const API_LIMIT = 200;
+    private const PER_PAGE = 20;
 
     public function __construct(private AdminApi $api) {}
 
     public function index(Request $request): Response
     {
-        $status = $this->status($request) ?? 'recherche';
-        $search = trim((string) $request->query('q'));
-        $all = $this->requests($status);
-        $rows = array_map(StaffingPresenter::row(...), $all);
-
-        // L’API ne filtre que par statut : la recherche porte sur les lignes reçues.
-        if ($search !== '') {
-            $rows = array_values(array_filter($rows, fn (array $r): bool => mb_stripos(implode(' ', [$r['reference'], $r['contractor'], $r['site'], $r['siteRef'], $r['summary']]), $search) !== false));
-        }
+        $status = $this->status($request);
+        $search = mb_substr(trim((string) $request->string('q')), 0, 100);
+        $page = max(1, $request->integer('page', 1));
+        $response = $this->api->get('staffing-requests', ['status' => $status, ...($search !== '' ? ['search' => $search] : []), ...($page > 1 ? ['page' => $page] : []), 'per_page' => self::PER_PAGE]);
+        $meta = $response->json('meta');
+        $rows = array_map(StaffingPresenter::row(...), $response->json('data'));
+        $from = $rows ? ($meta['current_page'] - 1) * $meta['per_page'] + 1 : 0;
 
         return Inertia::render('Staffing/Index', [
-            'requests' => $rows,
+            'requests' => [
+                'data' => $rows,
+                'page' => $meta['current_page'],
+                'lastPage' => $meta['last_page'],
+                'total' => $meta['total'],
+                'from' => $from,
+                'to' => $from ? $from + count($rows) - 1 : 0,
+            ],
             'status' => $status,
             'search' => $search,
-            'truncated' => count($all) >= self::API_LIMIT,
-            'tabs' => array_map(fn (string $key, array $tab): array => ['key' => $key, 'label' => $tab[0], 'icon' => $tab[1], 'count' => $key === $status ? count($all) : null], array_keys(self::TABS), self::TABS),
+            'tabs' => array_map(fn (string $key, array $tab): array => ['key' => $key, 'label' => $tab[0], 'icon' => $tab[1], 'count' => $meta['counts'][$key] ?? 0], array_keys(self::TABS), self::TABS),
         ]);
     }
 
     public function show(Request $request, string $staffing): Response
     {
-        $data = $this->find($staffing, $this->status($request));
+        $data = $this->api->get("staffing-requests/{$staffing}")->json('data');
         $view = StaffingPresenter::request($data);
         $canUpdate = $this->allowed($request, 'missions.update');
         $choosing = $canUpdate && $view['status']['value'] === 'recherche' && $this->allowed($request, 'workers.read');
@@ -100,30 +101,6 @@ class StaffingRequestController extends Controller
     }
 
     /**
-     * L’API n’a pas de fiche : la recherche est retrouvée dans les listes, en commençant par le statut indiqué.
-     *
-     * @return array<string, mixed>
-     */
-    private function find(string $id, ?string $hint): array
-    {
-        foreach (array_unique(array_filter([$hint, ...array_keys(self::TABS)])) as $status) {
-            if ($found = collect($this->requests($status))->firstWhere('id', $id)) {
-                return $found;
-            }
-        }
-
-        abort(404);
-    }
-
-    /**
-     * @return list<array<string, mixed>>
-     */
-    private function requests(string $status): array
-    {
-        return $this->api->get('staffing-requests', ['status' => $status])->json('data');
-    }
-
-    /**
      * Ouvriers validés, disponibles et libres sur la période, pour chaque besoin.
      *
      * @return array<string, array{workers: list<array<string, mixed>>, total: int}> Besoin => ouvriers.
@@ -135,11 +112,11 @@ class StaffingRequestController extends Controller
             ->all();
     }
 
-    private function status(Request $request): ?string
+    private function status(Request $request): string
     {
         $status = $request->query('statut');
 
-        return is_string($status) && isset(self::TABS[$status]) ? $status : null;
+        return is_string($status) && isset(self::TABS[$status]) ? $status : 'recherche';
     }
 
     private function allowed(Request $request, string $permission): bool

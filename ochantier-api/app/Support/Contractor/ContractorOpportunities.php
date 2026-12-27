@@ -76,7 +76,7 @@ class ContractorOpportunities
         }
 
         $items = $kind === self::OFFERS
-            ? $offers->with([...self::SITE_WITH, 'site.quoteRequests.trades.trade', 'contractorBids' => fn ($query) => $query->where('contractor_id', $contractor->getKey())])
+            ? $offers->with([...self::SITE_WITH, 'site.quoteRequests.keptTrades.trade', 'contractorBids' => fn ($query) => $query->where('contractor_id', $contractor->getKey())])
                 ->orderBy('application_deadline')->orderBy('id')
                 ->forPage($page, $perPage)->get()->map(fn (Offer $offer) => $this->offerCard($contractor, $offer))
             : $quotes->with(['trade', ...array_map(fn (string $relation) => 'quoteRequest.'.$relation, self::SITE_WITH), 'quoteRequest.site.documents.documentType',
@@ -153,7 +153,7 @@ class ContractorOpportunities
             ->whereKey($id)
             ->where('offer_type', OfferType::Contractuelle->value)
             ->whereNotIn('status', [OfferStatus::Brouillon->value, OfferStatus::Soumise->value, OfferStatus::EnControle->value, OfferStatus::ACorriger->value])
-            ->with([...self::SITE_WITH, 'site.quoteRequests.trades.trade', 'milestones', 'quoteDocument.documentType', 'quoteDocument.files'])
+            ->with([...self::SITE_WITH, 'site.quoteRequests.keptTrades.trade', 'milestones', 'quoteDocument.documentType', 'quoteDocument.files'])
             ->first();
 
         if (! $offer) {
@@ -232,7 +232,7 @@ class ContractorOpportunities
             ->whereHas('site.commune', fn (Builder $query) => $query->whereIn('city_id', $this->cities($contractor)->pluck('id')))
             ->where(fn (Builder $query) => $query
                 ->whereDoesntHave('site.quoteRequests', fn (Builder $query) => $query->where('status', '!=', QuoteRequestStatus::Annule->value))
-                ->orWhereHas('site.quoteRequests', fn (Builder $query) => $query->where('status', '!=', QuoteRequestStatus::Annule->value)->whereHas('trades', fn (Builder $query) => $query->whereIn('trade_id', $trades))));
+                ->orWhereHas('site.quoteRequests', fn (Builder $query) => $query->where('status', '!=', QuoteRequestStatus::Annule->value)->whereHas('keptTrades', fn (Builder $query) => $query->whereIn('trade_id', $trades))));
     }
 
     /**
@@ -320,7 +320,7 @@ class ContractorOpportunities
     }
 
     /**
-     * Corps de métier de l’offre : ceux de la demande de devis du chantier, s’il y en a eu une.
+     * Corps de métier de l’offre : ceux de la demande de devis du chantier, s’il y en a eu une, sans les métiers refusés.
      *
      * @return Collection<int, Trade>
      */
@@ -329,7 +329,7 @@ class ContractorOpportunities
         return $offer->site->quoteRequests
             ->reject(fn ($request) => $request->status === QuoteRequestStatus::Annule)
             ->sortByDesc('submitted_at')
-            ->first()?->trades->map->trade->values() ?? collect();
+            ->first()?->keptTrades->map->trade->values() ?? collect();
     }
 
     private function isOpenQuote(QuoteRequestTrade $line): bool

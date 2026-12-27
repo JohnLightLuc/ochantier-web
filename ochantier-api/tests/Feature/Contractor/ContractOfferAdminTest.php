@@ -4,6 +4,7 @@ namespace Tests\Feature\Contractor;
 
 use App\Enums\ContractorBidStatus;
 use App\Enums\ContractorVerificationStatus;
+use App\Enums\QuoteRequestTradeStatus;
 use App\Models\Admin;
 use App\Models\AuditLog;
 use App\Models\ContractorBid;
@@ -68,6 +69,19 @@ class ContractOfferAdminTest extends ContractorMarketTestCase
 
         $this->asAdmin()->getJson('/api/v1/admin/offers')->assertOk()->assertJsonPath('meta.total', 0);
         $this->asAdmin()->getJson('/api/v1/admin/offers?offer_type=contractuelle')->assertUnprocessable();
+    }
+
+    public function test_a_trade_refused_with_the_quotes_is_not_a_trade_of_the_offer(): void
+    {
+        $site = $this->quoteRequest('Villa Riviera', 'Cocody', ['electricien', 'plombier']);
+        $this->line($site, 'electricien')->update(['status' => QuoteRequestTradeStatus::Refuse]);
+        $offer = $this->contractOn($site);
+
+        $this->asAdmin()->getJson('/api/v1/admin/contract-offers?trade=electricien')->assertJsonPath('meta.total', 0)->assertJsonPath('meta.trades.*.code', ['plombier']);
+        $this->asAdmin()->getJson('/api/v1/admin/contract-offers?trade=plombier')->assertJsonPath('meta.total', 1);
+        $this->asAdmin()->postJson('/api/v1/admin/contract-offers/'.$offer->id.'/reminders', ['target' => 'contractors'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.target.0', 'Aucun professionnel à relancer aujourd’hui (déjà relancés ou tous ont répondu).');
     }
 
     public function test_the_deposit_attributes_the_site_and_closes_the_decisions(): void

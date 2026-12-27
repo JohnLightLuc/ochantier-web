@@ -8,6 +8,7 @@ use App\Models\StaffingRequest;
 use App\Support\Admin\AdminAudit;
 use App\Support\ApiResponse;
 use App\Support\Contractor\ContractorStaffing;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -18,19 +19,51 @@ use Illuminate\Validation\Rule;
  */
 class StaffingRequestController extends Controller
 {
+    private const WITH = ['site', 'contractor', 'lines.trade', 'lines.workers.worker.photoMedia', 'installments', 'depositTransaction.operator'];
+
     public function __construct(private ContractorStaffing $staffing) {}
 
+    /**
+     * Page des recherches d’un statut (recherche par défaut) : celles à traiter ou en attente de réponse par date de
+     * début, les autres de la plus récente à la plus ancienne. search : référence, professionnel, chantier ou métier.
+     */
     public function index(Request $request): JsonResponse
     {
-        $status = $request->validate(['status' => ['nullable', Rule::enum(StaffingRequestStatus::class)]])['status'] ?? StaffingRequestStatus::Recherche->value;
-        $requests = StaffingRequest::query()->with(['site', 'contractor', 'lines.trade', 'lines.workers.worker', 'installments', 'depositTransaction.operator'])
-            ->where('status', $status)->orderBy('start_date')->limit(200)->get();
+        $filters = $request->validate([
+            'status' => ['nullable', Rule::enum(StaffingRequestStatus::class)],
+            'search' => ['nullable', 'string', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+        $status = StaffingRequestStatus::from($filters['status'] ?? StaffingRequestStatus::Recherche->value);
+        $search = trim((string) ($filters['search'] ?? ''));
+        $like = '%'.addcslashes($search, '%_\\').'%';
+        $requests = StaffingRequest::query()->with(self::WITH)
+            ->where('status', $status->value)
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                ->where('reference', 'ilike', $like)
+                ->orWhereHas('contractor', fn (Builder $query) => $query->where('name', 'ilike', $like)->orWhere('reference', 'ilike', $like))
+                ->orWhereHas('site', fn (Builder $query) => $query->where('label', 'ilike', $like)->orWhere('reference', 'ilike', $like))
+                ->orWhereHas('lines.trade', fn (Builder $query) => $query->where('label', 'ilike', $like))))
+            ->orderBy('start_date', in_array($status, [StaffingRequestStatus::Recherche, StaffingRequestStatus::Offre], true) ? 'asc' : 'desc')
+            ->orderBy('id')
+            ->paginate((int) ($filters['per_page'] ?? 20));
+        $counts = StaffingRequest::query()->toBase()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
 
-        return ApiResponse::success($requests->map(fn (StaffingRequest $model) => [
-            ...$this->staffing->detail($model),
-            'contractor' => $model->contractor->only(['id', 'reference', 'name']),
-            'site' => ['id' => $model->site_id, 'reference' => $model->site->reference, 'title' => $model->site->label],
-        ])->all(), meta: ['count' => $requests->count(), 'status' => $status]);
+        return ApiResponse::success(array_map($this->detail(...), $requests->items()), meta: [
+            'status' => $status->value,
+            'count' => count($requests->items()),
+            'current_page' => $requests->currentPage(),
+            'last_page' => $requests->lastPage(),
+            'per_page' => $requests->perPage(),
+            'total' => $requests->total(),
+            'counts' => collect(StaffingRequestStatus::cases())->mapWithKeys(fn (StaffingRequestStatus $case) => [$case->value => (int) $counts->get($case->value, 0)])->all(),
+        ]);
+    }
+
+    public function show(string $staffingRequest): JsonResponse
+    {
+        return ApiResponse::success($this->detail(StaffingRequest::query()->with(self::WITH)->findOrFail($staffingRequest)));
     }
 
     /**
@@ -58,5 +91,17 @@ class StaffingRequestController extends Controller
         AdminAudit::record($request->user(), 'missions', 'staffing.offer_built', $request, $result, ['status' => 'recherche'], ['status' => $result->status->value]);
 
         return ApiResponse::success($this->staffing->detail($result), $result->status === StaffingRequestStatus::Offre ? 'Offre envoyée à l’entrepreneur.' : 'Aucun ouvrier disponible pour le moment : la recherche reste ouverte.');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function detail(StaffingRequest $model): array
+    {
+        return [
+            ...$this->staffing->detail($model),
+            'contractor' => $model->contractor->only(['id', 'reference', 'name']),
+            'site' => ['id' => $model->site_id, 'reference' => $model->site->reference, 'title' => $model->site->label],
+        ];
     }
 }

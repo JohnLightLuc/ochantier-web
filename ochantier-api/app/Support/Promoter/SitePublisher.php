@@ -96,7 +96,7 @@ class SitePublisher
 
         if ($offer->offer_type === OfferType::Contractuelle) {
             $quote = $site->quoteRequests()->where('status', '!=', QuoteRequestStatus::Annule->value)->latest('submitted_at')->first();
-            app(ContractorNotifier::class)->newContractOffer($offer, $quote ? $quote->trades()->pluck('trade_id')->all() : []);
+            app(ContractorNotifier::class)->newContractOffer($offer, $quote ? $quote->keptTrades()->pluck('trade_id')->all() : []);
         }
 
         return $offer;

@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## Corrections après relecture (API et Back Office) — 2026-12-27
+- Un métier refusé lors de la commande des devis n’est plus repris dans l’offre contractuelle : ses professionnels ne sont ni prévenus, ni relancés, et ne peuvent pas répondre ; il disparaît aussi des filtres du Back Office.
+- Recherches d’effectifs : liste paginée, recherche et nombre par statut dans l’API (`search`, `page`, `per_page`), et fiche `GET admin/staffing-requests/{id}`. L’API doit être mise en ligne avant le Back Office.
+- Fiche d’une recherche d’effectifs : un ouvrier réservé ailleurs entre-temps est retiré du choix, au lieu de bloquer l’envoi de l’offre.
+
 ## Choix des ouvriers d’une recherche d’effectifs (API et Back Office) — 2026-12-27
 - API : `GET admin/staffing-requests/{id}/candidates`, ouvriers validés, disponibles, du métier et libres sur toute la période, pour chaque besoin.
 - API : l’offre avec des ouvriers choisis est refusée en entier si l’un d’eux ne remplit pas ces conditions, est répété ou inconnu, ou si l’effectif demandé est dépassé.

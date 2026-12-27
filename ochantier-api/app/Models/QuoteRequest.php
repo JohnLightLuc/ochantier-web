@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\QuoteRequestStatus;
+use App\Enums\QuoteRequestTradeStatus;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -58,6 +59,16 @@ class QuoteRequest extends Model
     public function trades(): HasMany
     {
         return $this->hasMany(QuoteRequestTrade::class);
+    }
+
+    /**
+     * Corps de métier conservés : tous, sauf ceux que le promoteur a refusés en commandant ses devis.
+     *
+     * @return HasMany<QuoteRequestTrade, $this>
+     */
+    public function keptTrades(): HasMany
+    {
+        return $this->trades()->where('status', '!=', QuoteRequestTradeStatus::Refuse->value);
     }
 
     /**

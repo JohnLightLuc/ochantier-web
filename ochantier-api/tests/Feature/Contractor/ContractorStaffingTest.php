@@ -177,6 +177,45 @@ class ContractorStaffingTest extends ContractorMarketTestCase
         $this->assertNotSame($first->id, $line->workers()->sole()->worker_id);
     }
 
+    public function test_the_back_office_pages_and_searches_the_requests_of_a_status(): void
+    {
+        $line = fn (string $trade) => [['trade_id' => $this->trade($trade), 'headcount' => 1, 'daily_rate' => 20000]];
+        $late = $this->publish(['start_date' => $this->day(20), 'days' => 3, 'lines' => $line('macon')])->json('data.id');
+        $early = $this->publish(['start_date' => $this->day(12), 'days' => 3, 'lines' => $line('plombier')])->json('data.id');
+        $url = '/api/v1/admin/staffing-requests';
+
+        $this->asAdmin();
+        $this->getJson($url.'?per_page=1')->assertOk()
+            ->assertJsonPath('data.*.id', [$early])
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('meta.last_page', 2)
+            ->assertJsonPath('meta.counts', ['recherche' => 2, 'offre' => 0, 'payee' => 0, 'refusee' => 0, 'annulee' => 0]);
+        $this->getJson($url.'?per_page=1&page=2')->assertJsonPath('data.*.id', [$late])->assertJsonPath('meta.current_page', 2);
+
+        foreach (['maçon' => 1, 'ACACIAS' => 2, 'yao serge' => 2, StaffingRequest::query()->findOrFail($late)->reference => 1, '100%' => 0] as $search => $total) {
+            $this->getJson($url.'?'.http_build_query(['search' => $search]))->assertJsonPath('meta.total', $total)->assertJsonPath('meta.counts.recherche', 2);
+        }
+
+        // Une fois la recherche close, les plus récentes passent en premier.
+        StaffingRequest::query()->update(['status' => StaffingRequestStatus::Annulee]);
+        $this->getJson($url.'?status=annulee')->assertJsonPath('data.*.id', [$late, $early]);
+        $this->getJson($url.'?per_page=101')->assertJsonValidationErrors('per_page');
+    }
+
+    public function test_the_back_office_opens_a_request_whatever_its_status(): void
+    {
+        $id = $this->offered();
+
+        $this->asAdmin('support');
+        $this->getJson("/api/v1/admin/staffing-requests/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.id', $id)
+            ->assertJsonPath('data.status.value', 'offre')
+            ->assertJsonPath('data.contractor.name', 'Yao Serge Koffi')
+            ->assertJsonPath('data.site.title', 'Résidence Les Acacias');
+        $this->getJson('/api/v1/admin/staffing-requests/01a1f40c-0000-7000-8000-0000000000ff')->assertNotFound();
+    }
+
     public function test_the_back_office_lists_the_workers_really_free_for_each_need(): void
     {
         $far = $this->worker('Touré Ali', 'macon', 23600);
