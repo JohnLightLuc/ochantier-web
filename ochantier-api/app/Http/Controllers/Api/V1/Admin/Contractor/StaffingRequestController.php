@@ -34,6 +34,14 @@ class StaffingRequestController extends Controller
     }
 
     /**
+     * Ouvriers validés, disponibles et libres sur la période, pour chaque besoin d’une recherche ouverte.
+     */
+    public function candidates(string $staffingRequest): JsonResponse
+    {
+        return ApiResponse::success($this->staffing->candidateLists(StaffingRequest::query()->findOrFail($staffingRequest)));
+    }
+
+    /**
      * Constitue l’offre : workers ([{line_id, worker_id}]) après contact des ouvriers, sinon recherche automatique.
      */
     public function offer(Request $request, string $staffingRequest): JsonResponse

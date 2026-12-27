@@ -67,7 +67,7 @@ export default function StaffingShow({ staffing: s, candidates, can }: Props) {
 
                 {open && candidates && (
                     <div role="note" style={{ padding: 'var(--space-3) var(--space-4)', borderRadius: 'var(--radius-lg)', background: 'var(--c-info-bg)', color: 'var(--c-info-fg)', fontSize: 'var(--fs-md)' }}>
-                        Appelez les ouvriers, cochez ceux qui sont d’accord, puis envoyez l’offre. Un ouvrier déjà affecté sur la période sera signalé à l’envoi.
+                        Appelez les ouvriers, cochez ceux qui sont d’accord, puis envoyez l’offre. Seuls les ouvriers validés, disponibles et libres sur toute la période sont listés.
                     </div>
                 )}
 
@@ -77,7 +77,7 @@ export default function StaffingShow({ staffing: s, candidates, can }: Props) {
                             <CandidateBlock
                                 key={l.id}
                                 line={l}
-                                pool={candidates[l.tradeId] ?? { workers: [], total: 0 }}
+                                pool={candidates[l.id] ?? { workers: [], total: 0 }}
                                 chosen={chosen[l.id] ?? []}
                                 elsewhere={picked.filter((p) => p.line_id !== l.id).map((p) => p.worker_id)}
                                 onToggle={(worker) => toggle(l, worker)}
@@ -174,12 +174,12 @@ function CandidateBlock({ line, pool, chosen, elsewhere, onToggle }: CandidatePr
                 )}
                 {pool.total > pool.workers.length && (
                     <div role="note" style={{ fontSize: 'var(--fs-md)', color: 'var(--c-muted)' }}>
-                        Les {pool.workers.length} ouvriers les mieux notés sont affichés, sur {pool.total} disponibles.
+                        {pool.workers.length} ouvriers affichés sur {pool.total} libres : ceux de la ville du chantier d’abord, puis les mieux notés.
                     </div>
                 )}
                 <RelationTable
                     columns={['', 'Ouvrier', 'Commune', 'Note', 'Tarif habituel']}
-                    empty={needle ? { icon: 'search_off', title: 'Aucun résultat', text: 'Aucun ouvrier ne correspond.' } : { icon: 'person_off', title: 'Aucun ouvrier disponible', text: 'Aucun ouvrier validé et disponible pour ce métier.' }}
+                    empty={needle ? { icon: 'search_off', title: 'Aucun résultat', text: 'Aucun ouvrier ne correspond.' } : { icon: 'person_off', title: 'Aucun ouvrier disponible', text: 'Aucun ouvrier validé de ce métier n’est libre sur toute la période.' }}
                     rows={shown.map((w) => {
                         const on = chosen.includes(w.id);
                         const above = w.rate !== null && w.rate > line.rate;

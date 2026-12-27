@@ -26,7 +26,6 @@ export type StaffingRow = {
 
 export type StaffingLine = {
     id: string;
-    tradeId: string;
     trade: string;
     headcount: number;
     rate: number;
@@ -45,5 +44,5 @@ export type Staffing = StaffingRow & {
 
 export type StaffingCandidate = { id: string; name: string; reference: string; phone: string | null; commune: string | null; rating: number | null; rate: number | null };
 
-/** Ouvriers proposables par métier. */
+/** Ouvriers proposables par besoin. */
 export type StaffingCandidates = Record<string, { workers: StaffingCandidate[]; total: number }>;

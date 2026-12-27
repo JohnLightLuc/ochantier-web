@@ -44,6 +44,11 @@ class ContractorStaffing
      */
     public const DEFAULT_SERVICE_FEE = 5;
 
+    /**
+     * Nombre maximum d’ouvriers listés par besoin dans le Back Office.
+     */
+    private const CANDIDATES_LIMIT = 100;
+
     private const WITH = ['site', 'lines.trade', 'lines.workers.worker.photoMedia', 'lines.workers.worker.workerTrades.trade', 'installments', 'depositTransaction.operator'];
 
     public function __construct(
@@ -102,33 +107,28 @@ class ContractorStaffing
     /**
      * Recherche automatique : propose, pour chaque besoin, les ouvriers validés et disponibles du métier, libres sur
      * la période (ville du chantier d’abord, puis par note). $chosen (ligne => ouvriers) remplace la recherche
-     * automatique (Back Office). Sans aucun ouvrier trouvé, la recherche reste ouverte.
+     * automatique (Back Office) : voir chosenWorkers() pour les règles du choix. Sans aucun ouvrier trouvé, la
+     * recherche reste ouverte.
      *
      * @param  array<string, list<string>>|null  $chosen
      */
     public function search(StaffingRequest $request, ?array $chosen = null): StaffingRequest
     {
-        if ($request->status !== StaffingRequestStatus::Recherche) {
-            throw ValidationException::withMessages(['staffing_request' => 'Cette recherche n’attend plus d’offre.']);
-        }
-
-        $request->loadMissing(['site.commune', 'lines']);
+        $this->ensureSearching($request);
+        $request->loadMissing(['site.commune', 'lines.trade']);
         $start = CarbonImmutable::parse($request->start_date);
         $end = CarbonImmutable::parse($request->end_date);
+        $chosenWorkers = $chosen !== null ? $this->chosenWorkers($request, $chosen, $start, $end) : null;
         $taken = [];
 
-        return DB::transaction(function () use ($request, $chosen, $start, $end, &$taken): StaffingRequest {
+        return DB::transaction(function () use ($request, $chosenWorkers, $start, $end, &$taken): StaffingRequest {
             foreach ($request->lines as $line) {
                 $line->workers()->delete();
-                $workers = $chosen !== null
-                    ? Worker::query()->whereKey($chosen[$line->id] ?? [])->get()
+                $workers = $chosenWorkers !== null
+                    ? $chosenWorkers[$line->id]
                     : $this->candidates($line, $request->site, $start, $end, $taken);
 
                 foreach ($workers->take($line->headcount) as $worker) {
-                    if ($chosen !== null && $this->team->conflict($worker, $start, $end)) {
-                        throw ValidationException::withMessages(['workers' => trim($worker->first_name.' '.$worker->last_name).' est déjà affecté sur cette période.']);
-                    }
-
                     $line->workers()->create(['worker_id' => $worker->getKey(), 'status' => 'propose']);
                     $taken[] = $worker->getKey();
                 }
@@ -146,6 +146,41 @@ class ContractorStaffing
 
             return $request->refresh()->load(self::WITH);
         });
+    }
+
+    /**
+     * Ouvriers proposables pour chaque besoin d’une recherche ouverte (Back Office) : ceux de la recherche
+     * automatique, dans le même ordre, CANDIDATES_LIMIT au plus par besoin ; total les compte tous.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function candidateLists(StaffingRequest $request): array
+    {
+        $this->ensureSearching($request);
+        $request->loadMissing(['site.commune', 'lines.trade']);
+        $start = CarbonImmutable::parse($request->start_date);
+        $end = CarbonImmutable::parse($request->end_date);
+
+        return $request->lines->map(function (StaffingRequestLine $line) use ($request, $start, $end): array {
+            $workers = $this->candidates($line, $request->site, $start, $end, []);
+
+            return [
+                'line_id' => $line->id,
+                'trade' => $line->trade->only(['id', 'code', 'label']),
+                'headcount' => $line->headcount,
+                'daily_rate' => $line->daily_rate,
+                'total' => $workers->count(),
+                'workers' => $workers->take(self::CANDIDATES_LIMIT)->map(fn (Worker $worker) => [
+                    'id' => $worker->id,
+                    'reference' => $worker->reference,
+                    'full_name' => $this->name($worker),
+                    'phone' => PhoneNumber::of($worker)?->formatted(),
+                    'commune' => $worker->residenceCommune?->only(['id', 'name']),
+                    'rating' => ['average' => $worker->rating_avg !== null ? (float) $worker->rating_avg : null, 'count' => (int) $worker->rating_count],
+                    'daily_rate' => $worker->estimated_daily_rate,
+                ])->values()->all(),
+            ];
+        })->values()->all();
     }
 
     /**
@@ -519,12 +554,8 @@ class ContractorStaffing
     {
         $city = $site->commune?->city_id;
 
-        return Worker::query()->with('residenceCommune')
-            ->where('verification_status', WorkerVerificationStatus::Valide->value)
-            ->where('availability_status', AvailabilityStatus::Disponible->value)
-            ->whereNull('merged_into_worker_id')
+        return $this->suitable($line)->with('residenceCommune')
             ->whereKeyNot($taken)
-            ->whereHas('workerTrades', fn (Builder $query) => $query->where('trade_id', $line->trade_id))
             ->whereDoesntHave('assignments', fn (Builder $query) => $query
                 ->whereIn('status', array_map(fn (AssignmentStatus $status) => $status->value, ContractorTeam::LIVE))
                 ->where('planned_start_date', '<=', $end->toDateString())
@@ -532,6 +563,82 @@ class ContractorStaffing
             ->get()
             ->sortBy(fn (Worker $worker) => [$worker->residenceCommune?->city_id === $city ? 0 : 1, -((float) $worker->rating_avg)])
             ->values();
+    }
+
+    /**
+     * Ouvriers validés et disponibles du métier demandé, sans tenir compte de leurs affectations.
+     *
+     * @return Builder<Worker>
+     */
+    private function suitable(StaffingRequestLine $line): Builder
+    {
+        return Worker::query()
+            ->where('verification_status', WorkerVerificationStatus::Valide->value)
+            ->where('availability_status', AvailabilityStatus::Disponible->value)
+            ->whereNull('merged_into_worker_id')
+            ->whereHas('workerTrades', fn (Builder $query) => $query->where('trade_id', $line->trade_id));
+    }
+
+    /**
+     * Ouvriers choisis pour chaque besoin. Le choix est refusé en entier si un besoin ou un ouvrier est inconnu, si un
+     * ouvrier est répété, si l’effectif demandé est dépassé, ou si un ouvrier ne remplit pas les conditions de la
+     * recherche automatique (dossier validé, disponible, du métier, libre sur la période).
+     *
+     * @param  array<string, list<string>>  $chosen
+     * @return array<string, Collection<int, Worker>>
+     */
+    private function chosenWorkers(StaffingRequest $request, array $chosen, CarbonImmutable $start, CarbonImmutable $end): array
+    {
+        $refuse = fn (string $message) => throw ValidationException::withMessages(['workers' => $message]);
+        $ids = array_merge(...array_values($chosen));
+
+        if (array_diff(array_keys($chosen), $request->lines->modelKeys()) !== []) {
+            $refuse('Un des besoins indiqués n’appartient pas à cette recherche.');
+        }
+
+        if (count($ids) !== count(array_unique($ids))) {
+            $refuse('Un même ouvrier ne peut pas être proposé deux fois.');
+        }
+
+        $workers = Worker::query()->whereKey($ids)->get();
+
+        if ($workers->count() !== count($ids)) {
+            $refuse('Un des ouvriers choisis est introuvable.');
+        }
+
+        return $request->lines->mapWithKeys(function (StaffingRequestLine $line) use ($chosen, $workers, $start, $end, $refuse): array {
+            $picked = $workers->only($chosen[$line->id] ?? [])->values();
+
+            if ($picked->count() > $line->headcount) {
+                $refuse('Trop d’ouvriers choisis pour le métier '.$line->trade->label.' : '.$line->headcount.' au plus.');
+            }
+
+            $suitable = $this->suitable($line)->whereKey($picked->modelKeys())->pluck('id');
+
+            foreach ($picked as $worker) {
+                if (! $suitable->contains($worker->id)) {
+                    $refuse($this->name($worker).' ne peut pas être proposé : dossier non validé, ouvrier indisponible ou d’un autre métier.');
+                }
+
+                if ($this->team->conflict($worker, $start, $end)) {
+                    $refuse($this->name($worker).' est déjà affecté sur cette période.');
+                }
+            }
+
+            return [$line->id => $picked];
+        })->all();
+    }
+
+    private function name(Worker $worker): string
+    {
+        return trim($worker->first_name.' '.$worker->last_name);
+    }
+
+    private function ensureSearching(StaffingRequest $request): void
+    {
+        if ($request->status !== StaffingRequestStatus::Recherche) {
+            throw ValidationException::withMessages(['staffing_request' => 'Cette recherche n’attend plus d’offre.']);
+        }
     }
 
     /**

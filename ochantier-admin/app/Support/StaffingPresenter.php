@@ -65,7 +65,6 @@ class StaffingPresenter
             'followsAnother' => $r['parent_request_id'] !== null,
             'lines' => array_map(fn (array $l): array => [
                 'id' => $l['id'],
-                'tradeId' => $l['trade']['id'],
                 'trade' => $l['trade']['label'],
                 'headcount' => (int) $l['headcount'],
                 'rate' => (int) $l['daily_rate'],
