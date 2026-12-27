@@ -8811,7 +8811,7 @@
                 "quote-request"
               ]
             },
-            "description": "Annule la demande tant qu’aucun devis n’est commandé : le chantier revient au brouillon. Après la commande : **422**.",
+            "description": "Annule la demande tant qu’aucun devis n’est commandé : le chantier revient au brouillon. Après la commande : **422**. **422** aussi pendant le paiement de la commande (Mobile Money en attente de confirmation) : réessayez quelques minutes plus tard.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -8909,6 +8909,49 @@
                 }
               ],
               "body": "{\n  \"message\": \"Seule une demande de devis en recherche peut être annulée.\",\n  \"errors\": {\n    \"quote_request\": [\n      \"Seule une demande de devis en recherche peut être annulée.\"\n    ]\n  }\n}"
+            },
+            {
+              "id": "54db633a-767d-4a22-88fc-46f74dd58d28",
+              "name": "422 · Commande en cours de paiement",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{registered_access_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/promoter/sites/{{quote_site_id}}/quote-request",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "promoter",
+                    "sites",
+                    "{{quote_site_id}}",
+                    "quote-request"
+                  ]
+                }
+              },
+              "status": "Unprocessable Content",
+              "code": 422,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"message\": \"La commande des devis est en cours de paiement : attendez quelques minutes avant d’annuler la demande.\",\n  \"errors\": {\n    \"quote_request\": [\n      \"La commande des devis est en cours de paiement : attendez quelques minutes avant d’annuler la demande.\"\n    ]\n  }\n}"
             }
           ]
         },
